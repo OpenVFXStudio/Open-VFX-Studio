@@ -1040,6 +1040,8 @@ export const ptBR: Messages = {
       gated: 'O Hugging Face exige uma conta e aprovação antes do download.',
       disk: (need, free, env = '') => `Precisa de ${need}${env ? ` (${env} para o Python, só uma vez)` : ''}; há ${free} livres.`,
       tooBig: (need, have) => `Precisa de ${gb(need)} de memória da GPU, este PC tem ${gb(have)}.`,
+      noRam: (need, may, more) =>
+        `As partes que esperam na RAM precisam de ${gb(need)}, e os modelos podem usar ${gb(may)}.${more ? ' Nas configurações, mude “RAM para modelos em espera” para “Mais”.' : ''}`,
       noGpu: 'Precisa de uma GPU que o OVS possa usar.',
       platform: (p) => `Ainda não é compatível com ${p}.`,
       noRunner: 'O OVS ainda não roda este tipo de modelo.',

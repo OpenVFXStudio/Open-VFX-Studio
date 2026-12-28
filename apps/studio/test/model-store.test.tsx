@@ -342,6 +342,16 @@ describe('Model library', () => {
     await waitFor(() => expect(storeUrls().length).toBeGreaterThan(asked))
   })
 
+  it('says before the download that the parts waiting in RAM have no room, and which setting makes it', async () => {
+    reply = () => ({ system: SYSTEM, cards: [
+      card({ id: 'waits', name: 'Waits in RAM', kind: 'video', sizeGb: 46, vramGb: 23, verdict: { status: 'tooBig', reasons: reasons({ gpu: { needGb: 23, haveGb: 24, name: 'RTX', fit: 'noRam' }, ramGb: 32, shortOfRam: { needGb: 18.4, mayGb: 16, enoughWithMore: true } }) } }),
+    ] })
+    render(<ModelStore onClose={() => {}} />)
+    const waits = (await screen.findByText('Waits in RAM')).closest('[data-testid=store-card]') as HTMLElement
+    expect(within(waits).getByText('Its parts that wait in RAM need 18.4 GB, and models may use 16 GB of it. Set “RAM for waiting models” to More in Settings.')).toBeTruthy()
+    expect((within(waits).getByRole('button', { name: 'Install' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('reads in Korean', async () => {
     act(() => useStudio.setState({ lang: 'ko' }))
     render(<ModelStore onClose={() => {}} />)

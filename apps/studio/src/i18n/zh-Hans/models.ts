@@ -412,6 +412,8 @@ export const models: Pick<Messages, Models> = {
       gated: '下载前需要 Hugging Face 账号并获得批准。',
       disk: (need, free, env = '') => `需要 ${need}${env ? `（其中 ${env} 用于 Python，仅首次）` : ''}，剩余 ${free}。`,
       tooBig: (need, have) => `需要 ${f.gb(need)} 显存，这台电脑有 ${f.gb(have)}。`,
+      noRam: (need, may, more) =>
+        `在内存中待用的部分需要 ${f.gb(need)}，模型最多可用 ${f.gb(may)}。${more ? '请在设置中把“待用模型占用的内存”改为“较多”。' : ''}`,
       noGpu: '需要 OVS 可用的 GPU。',
       platform: (p) => z`尚不支持 ${p}。`,
       noRunner: 'OVS 尚不能运行这类模型。',

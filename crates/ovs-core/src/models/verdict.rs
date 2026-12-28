@@ -57,6 +57,19 @@ pub struct Candidate {
     pub env_gb: f64,
     /// Its adapter keeps every part on the card: nothing of it can wait in RAM.
     pub all_on_card: bool,
+    /// The parts that would wait in RAM have no room in what models may use of it: no run would start.
+    pub ram: Option<RamReason>,
+}
+
+/// Parts of a model wait in RAM for their turn on the card. What they take, and what models may use.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RamReason {
+    pub need_gb: f64,
+    /// The PC's RAM times the user's share for models (Settings: RAM for waiting models).
+    pub may_gb: f64,
+    /// It would run with that setting at More.
+    pub enough_with_more: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -65,7 +78,8 @@ pub struct GpuReason {
     pub need_gb: f64,
     pub have_gb: f64,
     pub name: String,
-    /// `fits`, `tight` (weights partly in system RAM: slower), `tooBig`, or `none` (no usable GPU).
+    /// `fits`, `tight` (weights partly in system RAM: slower), `tooBig`, `noRam` (the card would do, but the parts that
+    /// wait in RAM have no room there), or `none` (no usable GPU).
     pub fit: &'static str,
 }
 
@@ -85,6 +99,9 @@ pub struct DiskReason {
 pub struct Reasons {
     pub gpu: GpuReason,
     pub ram_gb: f64,
+    /// Only with `noRam`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub short_of_ram: Option<RamReason>,
     pub disk: DiskReason,
     pub platform: String,
     /// The recipe's word for this platform (`works`, `slower`, `untested`, `unsupported`), or `unknown`.
@@ -154,6 +171,11 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
     } else {
         "tooBig"
     };
+    let fit = if matches!(fit, "fits" | "tight") && c.ram.is_some() {
+        "noRam"
+    } else {
+        fit
+    };
     let need_disk = (c.disk_gb - c.there_gb).max(0.0) + c.env_gb;
     let disk_ok = s.free_disk_gb >= 1.1 * need_disk;
     let platform_bad = platform_status == "unsupported"
@@ -166,7 +188,7 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
         Status::UnsupportedHere
     } else if c.gated && !c.account {
         Status::NeedsAccount
-    } else if fit == "tooBig" {
+    } else if fit == "tooBig" || fit == "noRam" {
         Status::TooBig
     } else if !disk_ok {
         Status::NotEnoughDisk
@@ -185,6 +207,7 @@ pub fn verdict(c: &Candidate, s: &SystemInfo) -> Verdict {
                 fit,
             },
             ram_gb: s.ram_gb,
+            short_of_ram: c.ram.filter(|_| fit == "noRam"),
             disk: DiskReason {
                 need_gb: need_disk,
                 env_gb: c.env_gb,
@@ -238,6 +261,7 @@ mod tests {
             remote_code: false,
             env_gb: 0.0,
             all_on_card: false,
+            ram: None,
         }
     }
 
@@ -255,6 +279,37 @@ mod tests {
             verdict(&c, &sys(24.0, 64.0, 300.0)).status,
             Status::Installable
         );
+    }
+
+    /// MiniMax H3 on a 24 GB card with 32 GB of RAM (2026-12-27): the card was enough by itself, 46 GB came down, and then
+    /// every run said that its waiting parts have no room.
+    #[test]
+    fn a_model_whose_waiting_parts_have_no_room_in_ram_is_too_big_before_its_download() {
+        let short = |ram_share: f64| Candidate {
+            ram: Some(RamReason {
+                need_gb: 18.4,
+                may_gb: 32.0 * ram_share,
+                enough_with_more: ram_share < 0.75,
+            }),
+            ..cand(23.0, 46.0)
+        };
+        for vram in [24.0, 16.0] {
+            let v = verdict(&short(0.5), &sys(vram, 32.0, 300.0));
+            assert_eq!((v.status, v.reasons.gpu.fit), (Status::TooBig, "noRam"));
+            assert_eq!(v.reasons.short_of_ram, short(0.5).ram);
+        }
+        // Too small a card is said first, and what is installed stays ready.
+        let v = verdict(&short(0.5), &sys(8.0, 32.0, 300.0));
+        assert_eq!(
+            (v.reasons.gpu.fit, v.reasons.short_of_ram),
+            ("tooBig", None)
+        );
+        let there = Candidate {
+            installed: true,
+            ..short(0.5)
+        };
+        let v = verdict(&there, &sys(24.0, 32.0, 300.0));
+        assert_eq!(v.status, Status::Ready);
     }
 
     #[test]

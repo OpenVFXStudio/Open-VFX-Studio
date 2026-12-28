@@ -121,6 +121,8 @@ export const modelsEs = {
       gated: 'Hugging Face pide una cuenta y una aprobación antes de descargarlo.',
       disk: (need, free, env = '') => `Necesita ${need}${env ? ` (${env} son para Python, una sola vez)` : ''}; hay ${free} libres.`,
       tooBig: (need, have) => `Necesita ${f.gb(need, 2)} de memoria de la GPU y este equipo tiene ${f.gb(have, 2)}.`,
+      noRam: (need, may, more) =>
+        `Las partes que esperan en la RAM necesitan ${f.gb(need, 2)} y los modelos pueden usar ${f.gb(may, 2)}.${more ? ' En Ajustes, pon «RAM para modelos en espera» en «Más».' : ''}`,
       noGpu: 'Necesita una GPU que OVS pueda usar.',
       platform: (p) => `Aún no es compatible con ${p}.`,
       noRunner: 'OVS aún no puede usar este tipo de modelo.',

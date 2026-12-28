@@ -421,12 +421,25 @@ fn refuse_verdict(name: &str, repo: Option<&str>, v: &Verdict) -> ApiResult<()> 
         Status::Ready | Status::Installable | Status::Slow => return Ok(()),
         Status::TooBig => (
             "TooBig",
-            format!(
-                "{name} needs {} GB of graphics memory; this PC has {} GB ({}).",
-                tenths(r.gpu.need_gb),
-                tenths(r.gpu.have_gb),
-                r.gpu.name
-            ),
+            if let Some(ram) = r.short_of_ram {
+                format!(
+                    "{name} fits this graphics card, but its parts that wait in RAM need {} GB and models may use {} GB of this PC's RAM.{}",
+                    tenths(ram.need_gb),
+                    tenths(ram.may_gb),
+                    if ram.enough_with_more {
+                        " Set \"RAM for waiting models\" to More in Settings, then install it."
+                    } else {
+                        ""
+                    }
+                )
+            } else {
+                format!(
+                    "{name} needs {} GB of graphics memory; this PC has {} GB ({}).",
+                    tenths(r.gpu.need_gb),
+                    tenths(r.gpu.have_gb),
+                    r.gpu.name
+                )
+            },
         ),
         Status::NotEnoughDisk => {
             return Err(super::storage::no_room(
@@ -685,6 +698,7 @@ pub(crate) fn recipe_candidate(
         remote_code: r.remote_code,
         env_gb: env_gb_of(m, r, &download),
         all_on_card: super::builds::own_env(r),
+        ram: family.and_then(|f| super::variants::install_plan(f, sys, prefs).ram),
     }
 }
 
@@ -817,6 +831,7 @@ fn hf_card(m: &Models, p: &HfPlan, sys: &SystemInfo) -> Card {
         remote_code: p.remote_code,
         env_gb: env_gb(m, true),
         all_on_card: false,
+        ram: None,
     };
     Card {
         name: p

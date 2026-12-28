@@ -32,7 +32,8 @@ connections say the version this card holds, then `write_model` when none fits (
      comes to this PC, the Python packages that are not here included: tell the user this one), `vramGb`
      (the GPU memory it needs to run fully on the GPU) and `verdict.status`: `installable` (runs on the GPU; `ready`
      once installed), `slow` (runs with part of the model waiting in RAM: minutes per result, not seconds), `tooBig`
-     (needs more GPU memory and RAM than this PC has), `notEnoughDisk` (say how much to free), `needsAccount` (see
+     (needs more GPU memory and RAM than this PC has; with `reasons.shortOfRam` the card is enough and only the RAM models
+     may use is not: when `enoughWithMore` is true, the user sets "RAM for waiting models" to More in Settings), `notEnoughDisk` (say how much to free), `needsAccount` (see
      Gated models), `unsupportedHere` (OVS does not run it on this PC's GPU, e.g. no NVIDIA GPU) and
      `unsupportedModel` (OVS cannot run this kind of model). When every version is `tooBig`, `unsupportedHere` or
      `unsupportedModel`, `connect` is `"cantRun"` and `why` says why: what the smallest version needs when they are

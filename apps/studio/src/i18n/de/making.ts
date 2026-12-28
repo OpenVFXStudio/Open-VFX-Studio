@@ -367,6 +367,8 @@ export const making: Making = {
       gated: 'Hugging Face verlangt vor dem Download ein Konto und eine Freigabe.',
       disk: (need, free, env = '') => `Braucht ${need}${env ? ` (davon einmalig ${env} für Python)` : ''}, frei sind ${free}.`,
       tooBig: (need, have) => `Braucht ${f.gb(need)} GPU-Speicher, dieser PC hat ${f.gb(have)}.`,
+      noRam: (need, may, more) =>
+        `Die Teile, die im RAM warten, brauchen ${f.gb(need)}, Modelle dürfen ${f.gb(may)} davon nutzen.${more ? ' Stellen Sie in den Einstellungen „RAM für wartende Modelle“ auf „Mehr“.' : ''}`,
       noGpu: 'Braucht eine GPU, die OVS nutzen kann.',
       platform: (p) => `Unter ${p} noch nicht möglich.`,
       noRunner: 'Diese Art von Modell kann OVS noch nicht ausführen.',

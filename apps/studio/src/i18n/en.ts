@@ -1107,6 +1107,8 @@ export const en = {
       gated: 'Hugging Face asks for an account and approval before it can be downloaded.',
       disk: (need: string, free: string, env = '') => `Needs ${need}${env ? ` (${env} of it for Python, once)` : ''}, ${free} is free.`,
       tooBig: (need: number, have: number) => `Needs ${gb(need)} GPU memory, this PC has ${gb(have)}.`,
+      noRam: (need: number, may: number, more: boolean) =>
+        `Its parts that wait in RAM need ${gb(need)}, and models may use ${gb(may)} of it.${more ? ' Set “RAM for waiting models” to More in Settings.' : ''}`,
       noGpu: 'Needs a GPU OVS can use.',
       platform: (p: string) => `Not supported on ${p} yet.`,
       noRunner: 'OVS cannot run this kind of model yet.',

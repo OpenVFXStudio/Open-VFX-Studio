@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::family::{Family, Precision, Role, Variant};
 use super::recipe::ModelFiles;
 use super::sysinfo::SystemInfo;
+use super::verdict::RamReason;
 
 const EPS: f64 = 1e-9;
 
@@ -250,12 +251,18 @@ fn all_on_gpu<'a>(s: &[Slot<'a>], b: Budget) -> Option<Vec<Slot<'a>>> {
     }
 }
 
+/// The parts that wait in RAM have no room there.
+struct NoRoom {
+    need_gb: f64,
+    why: String,
+}
+
 /// The pick for budget `b`; with it, why it cannot run when the parts that wait in or stream from RAM do not fit the RAM
 /// models may use either (the variants are then the smallest the rule steps to).
 /// Below Best, a set that is all on the GPU wins over a bigger one that parks or offloads parts in RAM: parked parts
 /// fill RAM, and with another model loaded the PC runs out (the user, 2026-12-14: versions that fit this GPU). Only
 /// when no smaller versions fit does it park the encoders, then offload.
-fn solve(mut s: Vec<Slot>, b: Budget, q: Quality) -> (RunPick, Option<PickError>) {
+fn solve(mut s: Vec<Slot>, b: Budget, q: Quality) -> (RunPick, Option<NoRoom>) {
     if q != Quality::Best
         && let Some(c) = all_on_gpu(&s, b)
     {
@@ -308,11 +315,14 @@ fn solve(mut s: Vec<Slot>, b: Budget, q: Quality) -> (RunPick, Option<PickError>
             let need: f64 = in_ram.iter().map(|x| x.vram()).sum();
             let why = (!fits(need, b.ram_gb)).then(|| {
                 let names: Vec<&str> = in_ram.iter().map(|x| x.name).collect();
-                PickError::NoRoom(format!(
-                    "not enough memory: {} must wait in system RAM ({need:.1} GB) and models may use {:.1} GB of it",
-                    names.join(" and "),
-                    b.ram_gb
-                ))
+                NoRoom {
+                    need_gb: need,
+                    why: format!(
+                        "not enough memory: {} must wait in system RAM ({need:.1} GB) and models may use {:.1} GB of it",
+                        names.join(" and "),
+                        b.ram_gb
+                    ),
+                }
             });
             return (pick, why);
         }
@@ -364,7 +374,7 @@ pub fn pick_run(
 ) -> Result<RunPick, PickError> {
     match solve(slots(f, Some(installed), q)?, b, q) {
         (pick, None) => Ok(pick),
-        (_, Some(e)) => Err(e),
+        (_, Some(e)) => Err(PickError::NoRoom(e.why)),
     }
 }
 
@@ -423,6 +433,8 @@ pub struct InstallPlan {
     pub disk_gb: f64,
     /// The smallest card the family runs on at this quality without offloading: [`need_gb`] as a card ([`card_for`]).
     pub need_gb: f64,
+    /// Why no run of it would start, on this card, for want of RAM.
+    pub ram: Option<RamReason>,
 }
 
 /// The variants to install for `sys`'s GPU and RAM at the user's `prefs`, and what that downloads. Planned with the
@@ -435,6 +447,19 @@ pub fn install_plan(f: &Family, sys: &SystemInfo, prefs: Prefs) -> InstallPlan {
         ram_gb: sys.ram_gb * prefs.ram_share,
     };
     let picks = pick_install(f, b, q);
+    let ram = waits(f, b, q).map(|need_gb| RamReason {
+        need_gb,
+        may_gb: b.ram_gb,
+        enough_with_more: waits(
+            f,
+            Budget {
+                ram_gb: sys.ram_gb * prefs.ram_share.max(crate::settings::MOST_RAM_SHARE),
+                ..b
+            },
+            q,
+        )
+        .is_none(),
+    });
     let mut seen: Vec<&ModelFiles> = Vec::new();
     let mut disk_gb = 0.0;
     let mut files = Vec::new();
@@ -457,7 +482,13 @@ pub fn install_plan(f: &Family, sys: &SystemInfo, prefs: Prefs) -> InstallPlan {
         files,
         disk_gb,
         need_gb: card_for(need_gb(f, q)),
+        ram,
     }
+}
+
+/// The GB that would have to wait in RAM and have no room there: a run with `b` would not start. `None`: it would.
+fn waits(f: &Family, b: Budget, q: Quality) -> Option<f64> {
+    solve(slots(f, None, q).ok()?, b, q).1.map(|e| e.need_gb)
 }
 
 /// `list` with each repository and commit once: its `allow` patterns joined (empty `allow` = all files).
@@ -871,6 +902,28 @@ mod tests {
         assert_eq!(plan.picks["text_encoder"], "fp8", "{plan:?}");
         // The card it needs: the smallest budget that runs without offloading (4.6) plus the same 1.8 GB.
         assert!((plan.need_gb - 6.4).abs() < 1e-9, "{plan:?}");
+    }
+
+    /// What a run would refuse is known before the download.
+    #[test]
+    fn a_plan_says_when_what_waits_in_ram_has_no_room_there() {
+        let f = family();
+        // 5.5 GB card: 3.7 GB to plan with. The fp8 encoder (4.0) and the q4 transformer (4.2) both wait in RAM: 8.2 GB.
+        let plan = |ram| install_plan(&f, &pc(5.5, ram), Prefs::default());
+        assert_eq!(plan(32.0).ram, None);
+        let short = plan(12.0).ram.unwrap();
+        assert!((short.need_gb - 8.2).abs() < 1e-9, "{short:?}");
+        assert_eq!((short.may_gb, short.enough_with_more), (6.0, true));
+        assert!(!plan(8.0).ram.unwrap().enough_with_more);
+        // It agrees with the run.
+        for ram in [8.0, 12.0, 16.0, 17.0, 32.0] {
+            let b = Budget {
+                vram_gb: vram_budget(Vram::Card(5.5)),
+                ram_gb: ram * 0.5,
+            };
+            let run = pick_run(&f, &all_installed(&f), b, Quality::default());
+            assert_eq!(run.is_err(), plan(ram).ram.is_some(), "{ram}");
+        }
     }
 
     /// Apple's GPUs have no fp8: torch stops at the first layer ("Trying to convert Float8_e4m3fn to the MPS backend").

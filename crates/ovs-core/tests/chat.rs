@@ -279,13 +279,29 @@ async fn what_lies_in_the_open_project_is_read_without_a_question() {
     let dir_wide = "workingDir";
     let asked = vec![
         ("Read", json!({ "file_path": secret }), dir_wide),
-        ("Read", json!({ "file_path": up.join("secret.txt") }), dir_wide),
-        ("Read", json!({ "file_path": Path::new(&dir).join("no such file") }), dir_wide),
+        (
+            "Read",
+            json!({ "file_path": up.join("secret.txt") }),
+            dir_wide,
+        ),
+        (
+            "Read",
+            json!({ "file_path": Path::new(&dir).join("no such file") }),
+            dir_wide,
+        ),
         ("Read", json!({ "file_path": "generated" }), dir_wide),
         ("Glob", json!({ "path": dir, "pattern": "../**" }), dir_wide),
-        ("Glob", json!({ "path": dir, "pattern": outside.join("*") }), dir_wide),
+        (
+            "Glob",
+            json!({ "path": dir, "pattern": outside.join("*") }),
+            dir_wide,
+        ),
         ("Grep", json!({ "pattern": "x" }), dir_wide),
-        ("Write", json!({ "file_path": made, "content": "" }), dir_wide),
+        (
+            "Write",
+            json!({ "file_path": made, "content": "" }),
+            dir_wide,
+        ),
         // The person's own rule says to ask.
         ("Read", json!({ "file_path": made }), "rule"),
     ];
@@ -293,7 +309,11 @@ async fn what_lies_in_the_open_project_is_read_without_a_question() {
         Step::Chunk("opening it."),
         Step::Hold,
         ask("Read", json!({ "file_path": made }), dir_wide),
-        ask("Glob", json!({ "path": dir, "pattern": "**/*.png" }), dir_wide),
+        ask(
+            "Glob",
+            json!({ "path": dir, "pattern": "**/*.png" }),
+            dir_wide,
+        ),
         ask("Grep", json!({ "path": dir, "pattern": "x" }), dir_wide),
     ];
     let count = asked.len();
@@ -306,7 +326,10 @@ async fn what_lies_in_the_open_project_is_read_without_a_question() {
         hub.transcript().iter().any(|e| e.text == "opening it.")
     })
     .await;
-    let opened = c.core.post("/api/project/open", json!({ "dir": dir })).await;
+    let opened = c
+        .core
+        .post("/api/project/open", json!({ "dir": dir }))
+        .await;
     assert_eq!(opened.status, 200);
     c.agent.release();
     for n in 0..count {

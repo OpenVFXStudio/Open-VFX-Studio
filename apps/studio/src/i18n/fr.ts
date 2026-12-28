@@ -1050,6 +1050,8 @@ export const fr: Messages = {
       gated: 'Hugging Face demande un compte et une autorisation avant le téléchargement.',
       disk: (need: string, free: string, env = '') => `Demande ${need}${env ? ` (dont ${env} pour Python, une seule fois)` : ''} ; espace libre : ${free}.`,
       tooBig: (need: number, have: number) => `Demande ${gb(need)} de mémoire GPU, ce PC en a ${gb(have)}.`,
+      noRam: (need: number, may: number, more: boolean) =>
+        `Les parties qui attendent dans la RAM demandent ${gb(need)}, et les modèles peuvent en utiliser ${gb(may)}.${more ? ' Dans les réglages, mettez «\u00a0RAM pour les modèles en attente\u00a0» sur «\u00a0Plus\u00a0».' : ''}`,
       noGpu: 'Demande un GPU utilisable par OVS.',
       platform: (p: string) => `Pas encore pris en charge sur ${p}.`,
       noRunner: 'OVS ne sait pas encore exécuter ce type de modèle.',

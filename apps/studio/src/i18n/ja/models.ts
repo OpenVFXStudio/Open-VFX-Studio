@@ -216,6 +216,8 @@ export const modelsJa: Pick<Messages, Part> = {
       gated: 'ダウンロードするには、Hugging Face のアカウントと利用の承認が必要です。',
       disk: (need, free, env = '') => `${need} 必要です${env ? ` (うち ${env} は初回のみの Python)` : ''}。空きは ${free} です。`,
       tooBig: (need, have) => `GPU メモリが ${f.gb(need, 2)} 必要ですが、この PC は ${f.gb(have, 2)} です。`,
+      noRam: (need, may, more) =>
+        `RAM で待機する部分に ${f.gb(need, 2)} 必要ですが、モデルが使える RAM は ${f.gb(may, 2)} です。${more ? '設定で「待機中のモデルに使う RAM」を「多め」にしてください。' : ''}`,
       noGpu: 'OVS で使える GPU が必要です。',
       platform: (p) => `${lead(p)}にはまだ対応していません。`,
       noRunner: 'この種類のモデルは、OVS ではまだ動かせません。',

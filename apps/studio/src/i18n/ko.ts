@@ -1046,6 +1046,8 @@ export const ko: Messages = {
       gated: 'Hugging Face 계정과 승인이 있어야 내려받을 수 있어요.',
       disk: (need: string, free: string, env = '') => `${need} 필요${env ? `(처음 한 번 파이썬 ${env} 포함)` : ''}, ${free} 남음`,
       tooBig: (need: number, have: number) => `GPU 메모리 ${gb(need)} 필요, 이 PC는 ${gb(have)}`,
+      noRam: (need: number, may: number, more: boolean) =>
+        `순서를 기다리는 부분에 RAM ${gb(need)} 필요, 모델이 쓸 수 있는 RAM은 ${gb(may)}.${more ? ' 설정에서 ‘대기 중인 모델이 쓰는 RAM’을 ‘많이’로 바꾸면 돼요.' : ''}`,
       noGpu: 'OVS가 쓸 수 있는 GPU가 필요해요.',
       platform: (p: string) => `${p}에서는 아직 지원하지 않아요.`,
       noRunner: 'OVS가 아직 이런 종류의 모델을 실행하지 못해요.',

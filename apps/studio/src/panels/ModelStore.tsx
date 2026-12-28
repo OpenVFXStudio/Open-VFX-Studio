@@ -38,6 +38,8 @@ import { askConfirm } from '../ui/ConfirmDialog'
 export type Status = 'ready' | 'installable' | 'slow' | 'needsAccount' | 'notEnoughDisk' | 'tooBig' | 'unsupportedHere' | 'unsupportedModel'
 type Reasons = {
   gpu: { needGb: number; haveGb: number; name: string; fit: string }
+  /** The card would do, but the parts that wait in RAM have no room there. */
+  shortOfRam?: { needGb: number; mayGb: number; enoughWithMore: boolean }
   ramGb: number
   disk: { needGb: number; envGb?: number; freeGb: number; enough: boolean }
   platform: string
@@ -336,6 +338,7 @@ export function mainReason(c: StoreCard, m: Messages): string {
     case 'notEnoughDisk':
       return b.disk(sizeText(r.disk.needGb), sizeText(r.disk.freeGb), r.disk.envGb ? sizeText(r.disk.envGb) : undefined)
     case 'tooBig':
+      if (r.shortOfRam) return b.noRam(r.shortOfRam.needGb, r.shortOfRam.mayGb, r.shortOfRam.enoughWithMore)
       return b.tooBig(r.gpu.needGb, r.gpu.haveGb)
     case 'unsupportedHere':
       if (r.gpu.fit === 'none') return b.noGpu

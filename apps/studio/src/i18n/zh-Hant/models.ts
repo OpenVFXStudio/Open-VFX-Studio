@@ -106,6 +106,8 @@ export const models: Pick<Messages, 'approvals' | 'subtitles' | 'drop' | 'modelS
       gated: '需要 Hugging Face 帳號並通過申請才能下載。',
       disk: (need, free, env = '') => `需要 ${need}${env ? `（其中 ${env} 是 Python，只需一次）` : ''}，目前可用 ${free}。`,
       tooBig: (need, have) => `需要 ${gb(need)} 顯示記憶體，這台電腦有 ${gb(have)}。`,
+      noRam: (need, may, more) =>
+        `在記憶體中待命的部分需要 ${gb(need)}，模型最多可用 ${gb(may)}。${more ? '請在設定中把「給待命模型用的記憶體」改為「較多」。' : ''}`,
       noGpu: '需要 OVS 能用的 GPU。',
       platform: (p) => `尚不支援 ${p}。`,
       noRunner: 'OVS 還無法執行這種模型。',

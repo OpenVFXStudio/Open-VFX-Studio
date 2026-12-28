@@ -544,9 +544,8 @@ impl<'a> Talk<'a> {
                         Some(path) => self.in_open_project(path.clone()).await,
                         None => false,
                     };
-                    let allow = acp::allowing(&ask.options).filter(|_| {
-                        own || (ask.ovs_tool && self.settings.auto_approve_ovs_tools)
-                    });
+                    let allow = acp::allowing(&ask.options)
+                        .filter(|_| own || (ask.ovs_tool && self.settings.auto_approve_ovs_tools));
                     if let Some(o) = allow {
                         self.send(link.answer(ask.id, Some(&o.id)));
                         continue;
