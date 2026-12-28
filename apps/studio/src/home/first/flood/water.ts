@@ -42,6 +42,8 @@ export class Water {
   readonly h: Float32Array;
   readonly v: Float32Array;
   readonly foam: Float32Array;
+  /** How high each is seen to stand: the sums throw it up a wall from one picture to the next, and it climbs there. */
+  private readonly seen: Float32Array;
   /** The line as it is drawn: heights in the scene, with the hollow curve that a front has. */
   readonly line: Float32Array;
   /** How far a front leans over, -1 to 1. */
@@ -54,7 +56,7 @@ export class Water {
   private readonly flux: Float32Array;
   private readonly spare: Float32Array;
   private readonly hit = new Set<number>();
-  /** The rise, kept: when, how it leaned, all heights and all foam; one row after another. */
+  /** The rise, kept: when, how it leaned, all heights, all foam and all that was seen of the heights; one row after another. */
   private readonly when: Float32Array;
   private readonly leant: Float32Array;
   private readonly kept: Float32Array;
@@ -68,16 +70,17 @@ export class Water {
     private readonly chance: Chance = Math.random,
   ) {
     const arr = (k = n) => new Float32Array(k);
+    this.seen = arr();
     [this.h, this.v, this.foam, this.line, this.was, this.into, this.flux, this.spare] = [arr(), arr(n + 1), arr(), arr(), arr(), arr(), arr(n + 1), arr()];
     const rows = Math.ceil(FILLS * KEEPS) + 4;
-    [this.when, this.leant, this.kept] = [arr(rows), arr(rows), arr(rows * n * 2)];
+    [this.when, this.leant, this.kept] = [arr(rows), arr(rows), arr(rows * n * 3)];
   }
 
   /** The tank has another size (the window has): what is in it, and what is kept of it, stands as high as it did for that. */
   size(tank: Tank, posts: Post[]) {
     const k = tank.full / this.tank.full;
-    for (let i = 0; i < this.n; i++) this.h[i] *= k;
-    for (let r = 0; r < this.rows; r++) for (let i = 0; i < this.n; i++) this.kept[r * this.n * 2 + i] *= k;
+    for (let i = 0; i < this.n; i++) [this.h[i], this.seen[i]] = [this.h[i] * k, this.seen[i] * k];
+    for (let r = 0; r < this.rows; r++) for (const part of [0, 2]) for (let i = 0; i < this.n; i++) this.kept[(r * 3 + part) * this.n + i] *= k;
     [this.tank, this.posts] = [tank, posts];
     for (let i = 0; i < this.n; i++) this.was[i] = tank.floor + this.h[i];
   }
@@ -85,6 +88,7 @@ export class Water {
   /** Dry, at once. */
   reset() {
     this.h.fill(0);
+    this.seen.fill(0);
     this.v.fill(0);
     this.foam.fill(0);
     this.was.fill(this.tank.floor);
@@ -95,12 +99,14 @@ export class Water {
   }
   empty() {
     this.h.fill(0);
+    this.seen.fill(0);
     this.foam.fill(0);
   }
   /** Over the top everywhere; its foam goes. */
   stand(dt: number) {
     const e = Math.exp(-dt * 2);
     this.h.fill(this.tank.full * 1.12);
+    this.climb(dt);
     for (let i = 0; i < this.n; i++) this.foam[i] *= e;
   }
 
@@ -145,6 +151,7 @@ export class Water {
     const slow = 0.18 + 0.5 * even + 0.35 * ss(0.25, 0.6, x);
     for (let i = 0; i < n; i++) into[i] *= owe / w / steps;
     for (let k = 0; k < steps; k++) this.run(s, dx, slow, jet);
+    this.climb(dt, T);
     this.pass(dt);
     this.froth(dt, dx, even);
     this.lean(dt, dx);
@@ -152,8 +159,20 @@ export class Water {
     if ((last < 0 || T - this.when[last] > 1 / KEEPS) && this.rows < this.when.length) {
       this.when[this.rows] = T;
       this.leant[this.rows] = this.tilt;
-      this.kept.set(h, this.rows * n * 2);
-      this.kept.set(foam, (this.rows++ * 2 + 1) * n);
+      this.kept.set(h, this.rows * n * 3);
+      this.kept.set(foam, (this.rows * 3 + 1) * n);
+      this.kept.set(this.seen, (this.rows++ * 3 + 2) * n);
+    }
+  }
+
+  /** What is seen goes up with the sums, but near a wall no faster than water climbs. (It comes in at the right one: that
+   *  is a wall only once the wave is back.) It goes down with them at once. */
+  private climb(dt: number, T = OVER) {
+    const { n, h, seen } = this;
+    for (let i = 0; i < n; i++) {
+      const wall = (T > 1.7 ? Math.min(i, n - 1 - i) : i) / n;
+      const fast = wall > 0.45 ? Infinity : 9 + 160 * Math.pow(wall / 0.45, 3);
+      seen[i] = Math.min(h[i], seen[i] + fast * dt);
     }
   }
 
@@ -234,12 +253,13 @@ export class Water {
       const wild = Math.max(0, up - 5.5) * 0.1 + Math.max(0, lean - 0.7) * speed * 0.055;
       if (wild <= 0 || chance() > wild * dt * 60 * (lite ? 0.14 : 0.3)) continue;
       const px = -tank.half + (i + 0.5) * dx;
-      if (chance() < 0.22) told.throw(px, y - 0.05, rnd(GLASS - 0.4, -1.6), v[i] * rnd(0.6, 0.3), clamp(up, 0, 7) * rnd(0.55, 0.2) + rnd(2.6, 0.6), 0, rnd(0.42, 0.14));
+      const top = tank.floor + this.seen[i];
+      if (chance() < 0.22) told.throw(px, top - 0.05, rnd(GLASS - 0.4, -1.6), v[i] * rnd(0.6, 0.3), clamp(up, 0, 7) * rnd(0.55, 0.2) + rnd(2.6, 0.6), 0, rnd(0.42, 0.14));
       // A string of drops goes one way, some faster, some slower: so water tears.
       const [z, tx, ty, tz] = [rnd(GLASS - 0.2, -1.8), v[i] * rnd(0.75, 0.25) + rnd(1.2, -1.2), clamp(up, 0, 9) * rnd(0.9, 0.35) + rnd(4.6, 0.8), rnd(1.4, -1.4)];
       for (let k = 0; k < (lite ? 4 : 7); k++) {
         const q = rnd(1.12, 0.72);
-        told.throw(px + rnd(0.05, -0.05), y + 0.02, z, tx * q + rnd(0.25, -0.25), ty * q + rnd(0.25, -0.25), tz * q, drop(chance));
+        told.throw(px + rnd(0.05, -0.05), top + 0.02, z, tx * q + rnd(0.25, -0.25), ty * q + rnd(0.25, -0.25), tz * q, drop(chance));
       }
     }
     for (let i = 0; i < n; i++) {
@@ -267,7 +287,7 @@ export class Water {
 
   /** The water as it was at a moment of the clock. */
   recall(T: number) {
-    const { rows, when, leant, kept, n, h, foam } = this;
+    const { rows, when, leant, kept, n, h, foam, seen } = this;
     if (!rows) return;
     let i = rows - 1;
     while (i > 0 && when[i] > T) i--;
@@ -275,10 +295,11 @@ export class Water {
     const k = j > i ? clamp((T - when[i]) / (when[j] - when[i]), 0, 1) : 0;
     this.tilt = lerp(leant[i], leant[j], k);
     const out = T < when[0] ? Math.max(0, T / Math.max(1e-3, when[0])) : 1;
-    const [a, b] = [i * n * 2, j * n * 2];
+    const [a, b] = [i * n * 3, j * n * 3];
     for (let c = 0; c < n; c++) {
       h[c] = lerp(kept[a + c], kept[b + c], k) * out;
       foam[c] = lerp(kept[a + n + c], kept[b + n + c], k) * out;
+      seen[c] = lerp(kept[a + 2 * n + c], kept[b + 2 * n + c], k) * out;
     }
   }
 
@@ -296,10 +317,10 @@ export class Water {
 
   /** The line to be drawn, `over` higher. (Its face is a hollow curve: steep at the crest, running out flat at the foot.) */
   draw(over: number) {
-    const { n, h, line, tank, lite } = this;
+    const { n, seen, line, tank, lite } = this;
     const most = (2 * tank.half) / n;
     const { floor } = tank;
-    for (let i = 0; i < n; i++) line[i] = floor + (h[i] < 0.012 ? -1 : h[i]) + over;
+    for (let i = 0; i < n; i++) line[i] = floor + (seen[i] < 0.012 ? -1 : seen[i]) + over;
     for (let i = 1; i < n; i++) line[i] = Math.max(line[i], line[i - 1] - drops(line[i - 1] - floor, most));
     for (let i = n - 2; i >= 0; i--) line[i] = Math.max(line[i], line[i + 1] - drops(line[i + 1] - floor, most));
     for (let k = lite ? 1 : 20; k > 0; k--) {
