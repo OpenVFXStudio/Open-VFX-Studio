@@ -5,7 +5,7 @@
 //! Anthropic's own SDK asks for them. A version without it would ask nobody, and then Claude Code itself says no.
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -317,6 +317,7 @@ impl ClaudeLink {
             title: ask_title(&whole(name, &input), tool, &input),
             options: options(!always.is_empty()),
             ovs_tool: tool.is_some(),
+            reads: only_reads(r).map(PathBuf::from),
         };
         self.after_text = false;
         let request = id.to_string();
@@ -672,6 +673,28 @@ fn describe(name: &str, input: &Value) -> (String, &'static str) {
         _ => (None, "other"),
     };
     (title.unwrap_or_else(|| name.to_string()), kind)
+}
+
+/// What a question is only about reading: Claude Code reads freely in the folder it works in and asks for the rest. Asked
+/// for another reason (a rule of the person's own), it is a question like any other.
+fn only_reads(r: &Value) -> Option<&str> {
+    if r["decision_reason_type"] != "workingDir" {
+        return None;
+    }
+    let input = &r["input"];
+    match r["tool_name"].as_str()? {
+        "Read" => input["file_path"].as_str(),
+        "Grep" => input["path"].as_str(),
+        // A pattern can lead out of its folder.
+        "Glob" => {
+            let within = |c| matches!(c, Component::Normal(_) | Component::CurDir);
+            let pattern = Path::new(input["pattern"].as_str()?);
+            input["path"]
+                .as_str()
+                .filter(|_| pattern.components().all(within))
+        }
+        _ => None,
+    }
 }
 
 /// What a question is about, in full: nothing is cut or left out, so a yes covers only what was shown.

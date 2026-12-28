@@ -206,7 +206,8 @@ change to a family that works.
 
 ## Licences
 
-Say the licence before the download, from `license` and `commercial`:
+Say the licence before the download, from `license` and `commercial`. They are all you need: do not open the licence's page
+yourself (your app may ask the user before every page, and nobody may be there to answer).
 - `commercial: true`: fine for any use.
 - `commercial: false`: say plainly it is not for commercial use (results may not be used in paid work).
 - no `commercial` (a licence OVS cannot read, often `other`): say the user should read the licence on the model page

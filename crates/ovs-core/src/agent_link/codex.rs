@@ -478,6 +478,8 @@ impl CodexLink {
 
     fn question(&mut self, id: &Value, method: &str, p: &Value) -> Step {
         let ask = |title: String, always: bool, ovs_tool: bool| Ask {
+            // Its sandbox reads without a question.
+            reads: None,
             id: 0,
             title,
             options: options(always),

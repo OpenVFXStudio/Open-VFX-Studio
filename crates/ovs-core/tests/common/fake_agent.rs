@@ -89,6 +89,12 @@ pub enum Step {
     },
     /// Asks before running a command.
     AskCommand(&'static str),
+    /// Claude Code asks before one of its own tools, for the reason it names (`decision_reason_type`).
+    AskTool {
+        tool: &'static str,
+        input: Value,
+        reason: &'static str,
+    },
     /// Sends this line as it is.
     Raw(String),
     /// Waits until the test calls [`FakeAgent::release`].
@@ -388,8 +394,6 @@ impl Conn {
     /// Asks and waits. False: the program ended meanwhile.
     async fn ask(&self, ovs: Option<&str>, input: Value, command: &str) -> bool {
         let id = format!("{}", 1000 + self.number());
-        let (tx, rx) = oneshot::channel();
-        self.waiting.lock().unwrap().insert(id.clone(), tx);
         let number: u64 = id.parse().unwrap();
         let (session, turn) = (self.session(), "turn");
         let msg = match (self.who, ovs) {
@@ -436,6 +440,13 @@ impl Conn {
                     ] } })
             }
         };
+        self.wait_for_answer(id, msg).await
+    }
+
+    /// Sends the question `id` and keeps its answer. False: the program ended meanwhile.
+    async fn wait_for_answer(&self, id: String, msg: Value) -> bool {
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().unwrap().insert(id, tx);
         self.send(msg).await;
         let answer = tokio::select! {
             r = rx => r.unwrap_or_default(),
@@ -504,6 +515,22 @@ impl Conn {
                 }
                 Step::AskCommand(c) => {
                     if !self.ask(None, Value::Null, c).await {
+                        return;
+                    }
+                }
+                Step::AskTool {
+                    tool,
+                    input,
+                    reason,
+                } => {
+                    assert_eq!(self.who, Who::Claude);
+                    let id = format!("{}", 1000 + self.number());
+                    // As Claude Code 2.1.358 asks.
+                    let msg = json!({ "type": "control_request", "request_id": id, "request": {
+                        "subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": "u1",
+                        "permission_suggestions": [], "decision_reason_type": reason,
+                    } });
+                    if !self.wait_for_answer(id, msg).await {
                         return;
                     }
                 }

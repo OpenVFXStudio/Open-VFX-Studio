@@ -291,6 +291,7 @@ impl AcpLink {
             title,
             options: options.clone(),
             ovs_tool,
+            reads: None,
         };
         self.questions.insert(self.next, (id.clone(), options));
         Step::event(Event::Ask(ask))

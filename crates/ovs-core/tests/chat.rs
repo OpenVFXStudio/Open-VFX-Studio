@@ -255,6 +255,78 @@ async fn ovs_tool_permissions_are_approved_automatically_others_wait_for_the_use
     );
 }
 
+/// Started on the home screen, Claude Code works in OVS's own folder, so the project it makes there is outside of it and
+/// it asked before it looked at its own pictures (0.2.2: a person who looks away finds it standing still).
+#[tokio::test(flavor = "multi_thread")]
+async fn what_lies_in_the_open_project_is_read_without_a_question() {
+    let c = chat_no_project(Who::Claude, Arc::new(MemorySecrets::default())).await;
+    let hub = c.hub();
+    let dir = project_with_a_conversation(&c).await;
+    let made = Path::new(&dir).join("generated").join("사진 1.png");
+    std::fs::create_dir_all(made.parent().unwrap()).unwrap();
+    std::fs::write(&made, "png").unwrap();
+    let outside = c.core.tmp.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    let secret = outside.join("secret.txt");
+    std::fs::write(&secret, "x").unwrap();
+    let up = Path::new(&dir).join("..").join("outside");
+
+    let ask = |tool, input, reason| Step::AskTool {
+        tool,
+        input,
+        reason,
+    };
+    let dir_wide = "workingDir";
+    let asked = vec![
+        ("Read", json!({ "file_path": secret }), dir_wide),
+        ("Read", json!({ "file_path": up.join("secret.txt") }), dir_wide),
+        ("Read", json!({ "file_path": Path::new(&dir).join("no such file") }), dir_wide),
+        ("Read", json!({ "file_path": "generated" }), dir_wide),
+        ("Glob", json!({ "path": dir, "pattern": "../**" }), dir_wide),
+        ("Glob", json!({ "path": dir, "pattern": outside.join("*") }), dir_wide),
+        ("Grep", json!({ "pattern": "x" }), dir_wide),
+        ("Write", json!({ "file_path": made, "content": "" }), dir_wide),
+        // The person's own rule says to ask.
+        ("Read", json!({ "file_path": made }), "rule"),
+    ];
+    let mut steps = vec![
+        Step::Chunk("opening it."),
+        Step::Hold,
+        ask("Read", json!({ "file_path": made }), dir_wide),
+        ask("Glob", json!({ "path": dir, "pattern": "**/*.png" }), dir_wide),
+        ask("Grep", json!({ "path": dir, "pattern": "x" }), dir_wide),
+    ];
+    let count = asked.len();
+    steps.extend(asked.into_iter().map(|(t, i, r)| ask(t, i, r)));
+    c.agent.turn(steps);
+    hub.prompt("open Old".into(), PromptOrigin::User)
+        .await
+        .unwrap();
+    until("the turn started", || {
+        hub.transcript().iter().any(|e| e.text == "opening it.")
+    })
+    .await;
+    let opened = c.core.post("/api/project/open", json!({ "dir": dir })).await;
+    assert_eq!(opened.status, 200);
+    c.agent.release();
+    for n in 0..count {
+        let open = || {
+            let all = hub.transcript();
+            let mut asked = all.into_iter().filter_map(|e| e.permission);
+            asked.find(|p| p.outcome.is_none())
+        };
+        until(&format!("question {n}"), || open().is_some()).await;
+        assert_eq!(c.agent.answers().len(), 3 + n);
+        hub.answer_permission(&open().unwrap().request_id, Some(Who::Claude.no()))
+            .await
+            .unwrap();
+        until("its answer", || c.agent.answers().len() == 4 + n).await;
+    }
+    let answers = c.agent.answers();
+    assert_eq!(answers[..3], ["once"; 3], "its own work is read unasked");
+    assert_eq!(answers[3..], vec!["no"; count], "everything else is asked");
+}
+
 async fn with_auto_approve_off_ovs_tools_ask_too(who: Who) {
     let c = chat(who).await;
     save_settings(

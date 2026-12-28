@@ -540,8 +540,13 @@ impl<'a> Talk<'a> {
                 ),
                 Event::Text(_) | Event::Thought(_) | Event::Tool(_) => hub.on_event(generation, e),
                 Event::Ask(ask) => {
-                    let allow = acp::allowing(&ask.options)
-                        .filter(|_| ask.ovs_tool && self.settings.auto_approve_ovs_tools);
+                    let own = match &ask.reads {
+                        Some(path) => self.in_open_project(path.clone()).await,
+                        None => false,
+                    };
+                    let allow = acp::allowing(&ask.options).filter(|_| {
+                        own || (ask.ovs_tool && self.settings.auto_approve_ovs_tools)
+                    });
                     if let Some(o) = allow {
                         self.send(link.answer(ask.id, Some(&o.id)));
                         continue;
@@ -572,6 +577,17 @@ impl<'a> Talk<'a> {
             }
         }
         Ok(None)
+    }
+
+    /// The project open now, not the folder the agent was started in: from the home screen it works in OVS's own, and the
+    /// project it makes there would be a strange place to it.
+    async fn in_open_project(&self, path: PathBuf) -> bool {
+        let Some(project) = self.deps().svc.dir() else {
+            return false;
+        };
+        blocking(move || super::in_project(&path, &project))
+            .await
+            .unwrap_or(false)
     }
 
     fn turn_over(&mut self) {

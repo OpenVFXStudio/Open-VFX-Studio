@@ -20,7 +20,7 @@ pub mod session;
 pub mod status;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -100,6 +100,9 @@ pub struct Ask {
     pub options: Vec<PermOption>,
     /// It is about one of OVS's own tools, which the person can let run without a question.
     pub ovs_tool: bool,
+    /// All it wants is to read this file, or to look through this folder, and it asks only because that lies outside the
+    /// folder it works in. In the open project that needs no question ([`in_project`]).
+    pub reads: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,6 +289,17 @@ fn efforts<'a>(said: impl Iterator<Item = &'a serde_json::Value>) -> Vec<String>
         .filter(|e| is_effort(e))
         .map(str::to_string)
         .collect()
+}
+
+/// Whether a path the agent wants to read lies in the project, links and `..` followed. What is not there is not in it.
+/// A path on another drive or computer is not even looked at: that alone would sign Windows in there.
+pub fn in_project(path: &Path, project: &Path) -> bool {
+    path.is_absolute()
+        && path.components().next() == project.components().next()
+        && match (path.canonicalize(), project.canonicalize()) {
+            (Ok(p), Ok(root)) => p.starts_with(root),
+            _ => false,
+        }
 }
 
 /// One line of at most `max` characters, for a title.
