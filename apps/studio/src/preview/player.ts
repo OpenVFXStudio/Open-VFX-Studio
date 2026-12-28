@@ -246,6 +246,8 @@ export type Clock = { base: number; sign: number }
 /** Playing video elements by item id with their clocks (Preview's Media fills it), so a linked copy, and its effect
  *  host's video, can follow its original's clock. */
 export const videoClocks = new Map<string, { el: HTMLVideoElement; clock: Clock }>()
+/** Whether a video on the stage is being read and has no picture yet. (One that failed or has no file is not on its way.) */
+export const videosLoading = (): boolean => [...videoClocks.values()].some(({ el }) => el.networkState === 2 && el.readyState < 2)
 
 /** Where the picture shown of a clip is, in source seconds, while its effect host's own video shows it (EffectFrame
  *  fills it): that video runs apart from the clip's hidden element, one to two frames off while playing. */

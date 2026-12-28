@@ -43,7 +43,7 @@ import { dropSound, IDENTITY, playSound, restAudio, silence } from './soundGraph
 import { cutGroups, CutStage, Placed } from './CutStage'
 import { Badge, EffectFrame, effectContexts, pickEffectHosts, useEffectHostState, type EffectLayer } from './EffectFrame'
 import { sceneLabel } from '../timeline/draw'
-import { cutLayers, cutsAhead, effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, steadyRequest, transportClock, videoClocks, type Clock, type Picture, type PlayerLayer } from './player'
+import { cutLayers, cutsAhead, effectStandby, followLinked, framesPast, layersAt, madeMedia, MEDIA_RATE_MAX, MEDIA_RATE_MIN, madeMediaChanged, maskedReady, maskRequest, mediaStep, mediaTiming, onMadeMedia, placeStyle, sceneStandby, sequenceEnd, shownPicture, shownTime, speedKey, speedReady, speedRequest, steadyRequest, transportClock, videoClocks, videosLoading, type Clock, type Picture, type PlayerLayer } from './player'
 import { advance, hands, LEAD_SEC, loopIn, nearLoop, playFrom, startWaiting, swapTwins, useTwins, type Hand } from './transport'
 import { onEveryTick, windowHidden } from './ticker'
 import { useSizeQuery } from '../timeline/frame'
@@ -188,6 +188,9 @@ export function useSpeedMedia(request: string | null, version = '', again = 0): 
   }, [key])
   return { ...media, retry }
 }
+
+/** How long Play waits for a video that is still loading. */
+const PICTURE_WAIT_MS = 2000
 
 /** A loaded picture's own size (a video's after autorotation), or null when it has none yet. */
 const sizeOf = (w: number, h: number): Picture | null => (w > 0 && h > 0 ? { w, h } : null)
@@ -831,6 +834,23 @@ export function Preview() {
     return () => useStudio.setState({ playing: false })
   }, [rate])
   const voice = useVoiceTake({ rate, setRate, pos, fps })
+  /** Play was pressed and the picture is still on its way: the clock waits for it, and so does all that plays. */
+  const [held, setHeld] = useState(false)
+  const running = held ? 0 : rate
+  const pressed = rate !== 0
+  useEffect(() => {
+    if (!pressed || voiceTake(useStudio.getState()) !== null || !videosLoading()) return
+    setHeld(true)
+    const until = performance.now() + PICTURE_WAIT_MS
+    const go = () => {
+      end()
+      setHeld(false)
+    }
+    const end = onEveryTick((now) => {
+      if (now >= until || !videosLoading()) go()
+    })
+    return go
+  }, [pressed])
   /** The transport runs for a part, and stops when it is taken away. */
   const playingPart = useRef(false)
   useEffect(() => {
@@ -840,7 +860,7 @@ export function Preview() {
   }, [rate])
   useEffect(() => restAudio, [])
   useEffect(() => {
-    if (rate === 0) return
+    if (rate === 0 || held) return
     let last = performance.now()
     voice.began()
     /** Calls off the early start of what waits at the loop's start. */
@@ -911,7 +931,7 @@ export function Preview() {
       early?.(true)
       cutting?.end(true)
     }
-  }, [rate, fps, end])
+  }, [rate, held, fps, end])
 
   // A list's part begins, in place of the one before it, or is taken away.
   useEffect(() => {
@@ -1019,7 +1039,7 @@ export function Preview() {
               // The second picture of a transition page comes in as a dissolve until its page has drawn it.
               const waits = own.cut?.side === 'to' && !isCutKind(own.cut.kind) && (own.type === 'video' || own.type === 'image') && !fxShown[own.itemId]
               const l = waits ? { ...own, values: { ...own.values, opacity: own.values.opacity * cutProgress(own.cut!, playhead) } } : own
-              const at = parked ? { frame: from, rate: 0, parked } : { frame: playhead, rate }
+              const at = parked ? { frame: from, rate: 0, parked } : { frame: playhead, rate: running }
               const layer = () => { switch (l.type) {
                 case 'video':
                   return <VideoLayer layer={l} mt={mt} W={W} H={H} fps={fps} {...at} effect={parked ? undefined : slotOf(l.itemId)} />
@@ -1048,7 +1068,7 @@ export function Preview() {
           {mt &&
             effects.map(({ l, hidden }) => (
               <Placed key={`${l.itemId}${madeAt}`} at={cuts.sideOf.get(l)}>
-                <EffectFrame layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : rate} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
+                <EffectFrame layer={l} mt={mt} W={W} H={H} stageW={stageW} frame={playhead} fps={fps} rate={hidden ? 0 : running} hidden={hidden} mediaEl={hidden ? null : (fxEls[l.itemId] ?? null)} onShown={onFxShown} badges={badges} />
               </Placed>
             ))}
           </CutStage>

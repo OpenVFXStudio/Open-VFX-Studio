@@ -1,6 +1,7 @@
 // Draw-and-comment overlay on top of the preview. Tools: Select (pick an item), Box, Pen, Comment (click).
 // Geometry is normalized to the preview frame (0..1) so a comment survives any preview size.
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { plainError } from '../errors'
 import { t, useT } from '../i18n'
@@ -209,6 +210,12 @@ export function Overlay() {
   const penPath = live && tool === 'pen' ? pathFromPoints(live.pts, size().w, size().h) : draft?.drawing
   const here = comments.filter((c) => c.at === playhead && c.status !== 'resolved' && c.region && c.sequence === sequence)
 
+  // In the viewer, not in the picture: an upright one can be narrower than the box, and cuts off what stands out of it.
+  const inViewer = (form: JSX.Element) => {
+    const viewer = ref.current?.closest('.preview-area')
+    return viewer ? createPortal(form, viewer) : form
+  }
+
   return (
     <>
       <div ref={ref} data-testid="overlay" className={`overlay tool-${tool}`} onMouseDown={down} onMouseMove={move}>
@@ -229,7 +236,7 @@ export function Overlay() {
           {penPath && <path d={penPath} className="draft-pen" fill="none" vectorEffect="non-scaling-stroke" />}
         </svg>
       </div>
-      {draft && (
+      {draft && inViewer(
         <form
           data-testid="comment-form"
           className="comment-form"
@@ -264,7 +271,7 @@ export function Overlay() {
             <button type="button" onClick={cancel}>{m.overlay.cancel}</button>
             <button type="submit" data-testid="comment-submit" disabled={busy} className="primary">{m.overlay.add}</button>
           </div>
-        </form>
+        </form>,
       )}
     </>
   )

@@ -66,6 +66,60 @@ describe('Preview', () => {
     expect(v.currentTime - 5).toBeLessThan(1e-4)
   })
 
+  it('Play waits for a video that is still loading, and starts from where it stands', async () => {
+    // Opened and played within 0.3 s, the clock ran over a picture that was black for up to a second: each frame told the
+    // video that was not there yet to go somewhere else.
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => void (frames[id - 1] = () => undefined))
+    const run = (ms: number) => act(() => frames.splice(0).forEach((f) => f(performance.now() + ms)))
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    const v = container.querySelectorAll('video')[0]!
+    let ready = 0
+    Object.defineProperties(v, { networkState: { get: () => 2 }, readyState: { get: () => ready } })
+    const played = vi.fn(async () => undefined)
+    v.play = played
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    played.mockClear()
+    for (let i = 1; i < 5; i++) run(100 * i)
+    expect(useStudio.getState().playhead).toBe(150)
+    expect(played).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
+    ready = 4
+    run(500)
+    run(0)
+    expect(played).toHaveBeenCalled()
+    run(200)
+    expect(useStudio.getState().playhead).toBeGreaterThan(150)
+  })
+
+  it('Play does not wait for ever: a video that never comes is played over', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    const run = (ms: number) => act(() => frames.splice(0).forEach((f) => f(performance.now() + ms)))
+    const { container } = render(<Preview />)
+    await waitFor(() => expect(container.querySelectorAll('video')).toHaveLength(2))
+    Object.defineProperties(container.querySelectorAll('video')[0]!, { networkState: { get: () => 2 }, readyState: { get: () => 0 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    run(2100)
+    run(100)
+    run(300)
+    expect(useStudio.getState().playhead).toBeGreaterThan(150)
+  })
+
+  it('the note box stands in the viewer, not in the picture, which may be narrower than it', async () => {
+    // A 9:16 picture in a small viewer is some 150 px wide and cuts off what is larger.
+    const { container } = render(<Preview />)
+    act(() => usePreviewPrefs.getState().setTool('comment'))
+    fireEvent.mouseDown(screen.getByTestId('overlay'), { button: 0, clientX: 4, clientY: 4 })
+    fireEvent.mouseUp(window, { clientX: 4, clientY: 4 })
+    const form = await screen.findByTestId('comment-form')
+    expect(form.parentElement).toBe(container.querySelector('.preview-area'))
+    fireEvent.keyDown(screen.getByTestId('comment-text'), { key: 'Escape' })
+    expect(screen.queryByTestId('comment-form')).toBeNull()
+  })
+
   it("a file written inside a folder scene reloads that scene (its index.html, main.js, style.css)", () => {
     act(() => useStudio.getState().handleEvent({ type: 'scene', src: 'scenes/news/main.js', version: 'v9' }))
     expect(useStudio.getState().sceneVersions['scenes/news']).toBe('v9')
