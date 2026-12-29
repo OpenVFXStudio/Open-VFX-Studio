@@ -96,6 +96,16 @@ connections say the version this card holds, then `write_model` when none fits (
   `transformers` first, then their own package on PyPI (the one their page names), else the part you need from their
   repository, put into `family.py` with their copyright and licence named, if the licence allows it. Take it from them, never a port or copy by
   somebody else, however good it looks.
+- **Everything the model takes.** The connection is for whatever the user makes with this model later, not only for today's
+  request. Before you write it, list the model's inputs from the model card **and** from the call of the makers' own code
+  (its `__call__` or pipeline blocks, its reference classes): first and last picture, reference pictures, reference
+  clips (movement, camera), sounds, a mask, a negative prompt, length, size, frame rate, seed. Give each its input in
+  the recipe, with the makers' limits in its `hint` ("up to 3 clips of 2 to 15 s"); several of a kind are several
+  inputs (`clip1`, `clip2`, `clip3`). An input the weights here do not have, or that cannot run on this PC, stays out and
+  is said in `notes.leavesOut` with why: `["Reference clips: out of memory on 32 GB, tried at 480p"]`, `[]` when nothing
+  is missing. OVS refuses a new connection that does not say it, and shows the list on the model's card, where the user can ask an agent to add
+  it. Never leave one out in silence: the user finds out in the middle of their work. Try each kind of input once after
+  the trial (`generate` with that input), a clip too.
 - The decoder (VAE, vocoder) loads in float32: give its part `"precision": "fp32"`, and never cast it to bfloat16 or
   float16 in `family.py`. In half precision it adds noise (banding in pictures, hiss in audio). The rest may stay in
   half precision.
@@ -188,6 +198,9 @@ connections say the version this card holds, then `write_model` when none fits (
   - 5: A fast path (a Turbo or Lightning LoRA, fewer steps) is a choice input marked ask, its default the model card's
     quality and its hint saying what each option is, who made it, what gets worse and how much faster; the agent asks
     the user before the first run.
+  - 6: Give the user every input and setting the makers' model takes (first and last picture, reference pictures,
+    clips and sounds, a negative prompt, length, size, seed), not only those the first request needs; what stays
+    out goes in notes.leavesOut, with why.
 - `recipe`: what the Generate tab and `list_models` show: `id` (the family's), `name`, `kind` and `output` (`image` or
   `video`), `capabilities`, `summary`, `family: <id>`, `files` (the shared files: `model_index.json`, scheduler,
   tokenizers, configs), `inputs` (`prompt` and the settings the model card recommends) and `guide` (how to prompt it,
@@ -199,7 +212,7 @@ connections say the version this card holds, then `write_model` when none fits (
 
 Read the model card first (its pipeline, recommended steps, guidance and sizes) and apply its settings. Read how to
 use it too (the card's prompt section and examples, the maker's prompting guide: `read_model_docs({"repo": repo})` gives them
-whole, part by part; read those marked needed to the end) and pass that as `notes` to `write_family`
+whole, part by part; read those marked needed to the end) and pass that, with `leavesOut`, as `notes` to `write_family`
 (for a model from `install_hf_model`: `set_model_guide(model, notes)` once it is in): every agent gets the notes before it
 first uses the model. `get_guide("models")`, Notes on a model, says what to write. OVS asks the
 user before anything downloads or runs (`waitingForUser`; the code runs inside the OVS engine), and again after any

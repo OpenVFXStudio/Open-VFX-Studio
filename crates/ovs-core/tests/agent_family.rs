@@ -57,6 +57,7 @@ fn body(family: Value, family_py: &str) -> Value {
     json!({
         "family": family, "familyPy": family_py, "recipe": recipe_json(),
         "example": { "prompt": "a cat" },
+        "notes": { "leavesOut": [] },
         "actor": { "kind": "agent", "name": "claude-test" }
     })
 }
@@ -551,6 +552,16 @@ async fn a_family_written_by_older_rules_says_what_changed_since() {
         .collect();
     assert!(!want.is_empty());
     assert_eq!(m["rulesBehind"], Value::Array(want), "{m}");
+
+    // Brought up to today's rules, it says what it leaves out, as a new one does.
+    let mut again = body(family_json(), &format!("{FAMILY_PY}# today's rules\n"));
+    again.as_object_mut().unwrap().remove("notes");
+    let r = s.core.post(ROUTE, again.clone()).await;
+    assert_eq!(r.status, 400, "{}", r.text());
+    assert!(r.text().contains("notes.leavesOut"), "{}", r.text());
+    again["notes"] = json!({ "leavesOut": ["Reference clips: out of memory on this card."] });
+    let r = s.core.post(ROUTE, again).await;
+    assert_eq!(r.json()["error"]["code"], "NeedsApproval", "{}", r.text());
 }
 
 /// The user is asked first; once the family works, any change asks again.

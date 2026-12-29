@@ -31,7 +31,7 @@ fn recipe() -> Value {
 }
 
 fn body(recipe: Value) -> Value {
-    json!({ "recipe": recipe, "adapter": ADAPTER, "example": {}, "actor": agent_actor() })
+    json!({ "recipe": recipe, "adapter": ADAPTER, "example": {}, "notes": { "leavesOut": [] }, "actor": agent_actor() })
 }
 
 /// What the scripted model does with the samples it gets (left and right in turn).

@@ -1976,13 +1976,27 @@ async fn write_model_hands_the_model_to_ovs_and_says_when_the_user_must_answer()
         )
         .await;
     assert!(r.is_error, "{}", r.text);
+    assert!(r.text.contains("notes.leavesOut"), "{}", r.text);
+    let r = s
+        .tool(
+            "write_model",
+            json!({
+                "recipe": {"id": "Bad Id", "name": "X", "kind": "audio", "output": "audio", "vramGb": 1,
+                           "python": {"packages": []}, "files": [], "inputs": []},
+                "adapter": "def generate(inputs, out, report):\n    return {}\n",
+                "example": {}, "notes": {"leavesOut": []}
+            }),
+        )
+        .await;
+    assert!(r.is_error, "{}", r.text);
     assert!(r.text.contains("recipe.id"), "{}", r.text);
     let (st, b) = s.api("POST", "/api/agent-work/stop", Some(json!({}))).await;
     assert_eq!(st, 200, "{b}");
     let r = s
         .tool(
             "write_model",
-            json!({"recipe": {"id": "ok-model"}, "adapter": "def generate(i, o, r): pass", "example": {}}),
+            json!({"recipe": {"id": "ok-model"}, "adapter": "def generate(i, o, r): pass", "example": {},
+                   "notes": {"leavesOut": []}}),
         )
         .await;
     assert!(r.is_error);

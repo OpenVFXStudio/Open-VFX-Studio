@@ -372,8 +372,7 @@ async fn an_object_is_followed_by_the_models_the_person_brought() {
     );
     assert!(asked.lock().unwrap().is_empty());
 
-    let body =
-        json!({ "recipe": tracker(), "adapter": ADAPTER, "example": {}, "actor": agent_actor() });
+    let body = json!({ "recipe": tracker(), "adapter": ADAPTER, "example": {}, "notes": { "leavesOut": [] }, "actor": agent_actor() });
     let r = p.core.post("/api/models/agent", body).await;
     assert_eq!(r.json()["error"]["code"], "NeedsApproval", "{}", r.text());
     let j = approve_first(&p.core).await;
@@ -432,8 +431,7 @@ async fn an_object_is_followed_by_the_models_the_person_brought() {
 async fn a_tracker_that_breaks_the_contract_is_not_taken() {
     let p = setup().await;
     let write = async |recipe: Value| {
-        let body =
-            json!({ "recipe": recipe, "adapter": ADAPTER, "example": {}, "actor": agent_actor() });
+        let body = json!({ "recipe": recipe, "adapter": ADAPTER, "example": {}, "notes": { "leavesOut": [] }, "actor": agent_actor() });
         p.core.post("/api/models/agent", body).await
     };
     let mut no_frame = tracker();
@@ -525,8 +523,7 @@ async fn any_model_that_segments_outlines_an_object() {
         std::fs::write(marker, "{}").unwrap();
     };
     let asked = plays(&p.engine, (4.0, 1.0));
-    let body =
-        json!({ "recipe": tracker(), "adapter": ADAPTER, "example": {}, "actor": agent_actor() });
+    let body = json!({ "recipe": tracker(), "adapter": ADAPTER, "example": {}, "notes": { "leavesOut": [] }, "actor": agent_actor() });
     p.core.post("/api/models/agent", body).await;
     approve_first(&p.core).await;
     let ask = json!({ "item": "p", "box": around(10), "atSec": 10.0 / 30.0 });

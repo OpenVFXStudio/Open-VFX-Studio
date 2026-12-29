@@ -35,8 +35,9 @@ you saw here and say so; leave a field out rather than guess. Every field is opt
 - `weaknesses`: what it gets wrong (hands, long text, a language, a cut-off last word), with the way round it if they give one.
 - `takes`: how to pick a take: what to look or listen for, and what to change when none is good (another seed first, or a
   lower temperature, a shorter line).
-- `leavesOut`: what the makers' model can do and OVS's adapter does not (read the adapter or the inputs): nobody then
-  writes a prompt for a feature that is not there, and the next agent can add it.
+- `leavesOut`: what the makers' model can take or do and OVS's connection does not (read the adapter or the inputs), each
+  with why: nobody then writes a prompt for a feature that is not there, the user sees it on the model's card, and the
+  next agent can add it. `write_model` and `write_family` refuse a new connection without it (`[]`: it offers everything).
 - `sources`: every document you read: `{title, url, read: "2026-12-22"}`, so the next agent sees how old the notes are.
 Fields you give replace those saved, the others stay. After a result taught you something the documents do not say, add it.
 
@@ -199,6 +200,12 @@ OVS tries at once. When the model cannot run here at all, say why and name anoth
      `"asset"`, never `"audio"` or `"image"` (add `accepts: ["audio"]` to limit its kind). An asset input reaches
      `generate(inputs, ...)` as a dict, not a path: `{"asset": "<id>", "path": "<absolute file path>"}`; read
      `inputs["voice"]["path"]`. Make an asset input optional (not `required`) so the example's try can run without it.
+
+     **Everything the model takes**, not only what today's request needs: list the inputs from the model card and from the
+     call of the makers' own code (a voice sample, a second speaker, reference pictures, clips and sounds, a language, a
+     negative prompt, length, size, speed, seed), and give each one, with the makers' limits in its `hint`. What cannot
+     be offered here goes in `notes.leavesOut` with why. Never leave one out in silence: the user finds out in the middle
+     of their work.
 
    - `guide`: how to use and prompt it, from that documentation (prompt style and language, recommended settings,
      what it is bad at), with the link. Every agent that uses the model later reads it.

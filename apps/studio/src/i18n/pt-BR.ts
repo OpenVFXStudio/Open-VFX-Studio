@@ -1080,13 +1080,15 @@ export const ptBR: Messages = {
     olderRules: 'Feito com regras de modelo antigas. Falta:',
     updateWithAgent: 'Atualizar',
     updateRulesText: (name) => `Atualize o modelo ${name} para as regras de modelo atuais do OVS (o rulesBehind dele em inspect_model) e teste de novo`,
+    leavesOut: 'Este modelo faz mais do que está conectado aqui. Falta:',
+    addMissingText: (name) => `Adicione à conexão de ${name} o que falta (notes.leavesOut em inspect_model), até onde este PC aguentar, teste cada entrada nova e me diga o que não funciona aqui`,
     empty: 'Nenhum modelo corresponde.',
     close: 'Fechar',
     inspecting: 'Verificando como roda aqui…',
     connect: { ready: 'Roda neste PC', agent: 'Precisa do agente', cantRun: 'Não roda aqui' },
     askAgentButton: 'Pedir ao agente',
-    askAgentText: (repo) => `Prepare ${repo} para este PC`,
-    askAgentFor: (what) => `Encontre um modelo que ${what} e rode neste PC, depois faça-o funcionar no OVS`,
+    askAgentText: (repo) => `Prepare ${repo} para este PC com todas as entradas que ele aceita (imagens, clipes, sons, ajustes) e me diga o que não funciona aqui`,
+    askAgentFor: (what) => `Encontre um modelo que ${what} e rode neste PC, depois faça-o funcionar no OVS com todas as entradas que ele aceita`,
     // After "um modelo que …": the subjunctive.
     capAsk: {
       'text-to-image': 'crie imagens',

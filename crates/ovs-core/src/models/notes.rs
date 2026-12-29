@@ -66,6 +66,22 @@ pub struct Source {
     pub read: Option<String>,
 }
 
+/// What a new connection is refused with when nobody said what it leaves out ([`says_what_it_leaves_out`]).
+pub const SAY_LEAVES_OUT: &str = "notes.leavesOut is missing: what the makers' model can take or do and this connection does \
+     not offer, each with why ([\"Reference clips: out of memory on 32 GB\"]), [] when it offers everything. Look at the model \
+     card and at the inputs of the makers' own code once more first, and offer what can be offered: first and last \
+     picture, reference pictures, clips and sounds, a negative prompt, length, size, seed. The user sees this list.";
+
+/// Whether `given` (the notes a model is written with) says what the connection leaves out: a list, an empty one too.
+pub fn says_what_it_leaves_out(given: &Value) -> bool {
+    match given {
+        Value::String(s) => {
+            serde_json::from_str::<Value>(s).is_ok_and(|v| v["leavesOut"].is_array())
+        }
+        v => v["leavesOut"].is_array(),
+    }
+}
+
 fn files(paths: &Paths, id: &str) -> (PathBuf, PathBuf) {
     let name = safe_file_name(id);
     let dir = paths.guides();

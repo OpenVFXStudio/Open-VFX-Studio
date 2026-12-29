@@ -317,8 +317,7 @@ impl Project {
 
     pub async fn write(&self, recipe: Value) -> Resp {
         let adapter = "def generate(inputs, out, report):\n    return {}\n";
-        let body =
-            json!({ "recipe": recipe, "adapter": adapter, "example": {}, "actor": agent_actor() });
+        let body = json!({ "recipe": recipe, "adapter": adapter, "example": {}, "notes": { "leavesOut": [] }, "actor": agent_actor() });
         self.core.post("/api/models/agent", body).await
     }
 

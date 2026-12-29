@@ -454,6 +454,27 @@ describe('Model library', () => {
     expect(ko.textContent).toContain('예전 모델 규칙')
   })
 
+  it('says what a connection leaves out of its model, and asks the agent to add it', async () => {
+    const line = 'Reference clips: not tried yet.'
+    reply = () => ({
+      system: SYSTEM,
+      cards: [
+        card({ id: 'ref-video', name: 'Reference video', kind: 'video', source: 'agent', agentState: 'working', installed: true, leavesOut: [line], verdict: { status: 'ready', reasons: reasons({ verified: false }) } }),
+        card({ id: 'whole-video', name: 'Whole video', kind: 'video', source: 'agent', agentState: 'working', installed: true, verdict: { status: 'ready', reasons: reasons({ verified: false }) } }),
+      ],
+    })
+    useStudio.setState({ agents: [{ id: 'a1', client: 'claude-desktop', connectedAt: '' }] })
+    render(<ModelStore onClose={() => undefined} />)
+    const cards = await screen.findAllByTestId('store-card')
+    const ref = cards.find((c) => c.textContent?.includes('Reference video'))!
+    expect(ref.textContent).toContain('Missing:')
+    expect(ref.textContent).toContain(line)
+    expect(cards.find((c) => c.textContent?.includes('Whole video'))!.textContent).not.toContain('Missing:')
+    fireEvent.click(within(ref).getByRole('button', { name: 'Ask agent' }))
+    expect(useStudio.getState().agentDraft).toContain('Reference video')
+    expect(useStudio.getState().agentDraft).toContain('leavesOut')
+  })
+
   it('groups what models do as designed, audio, voice, music, upscale and interpolate included', async () => {
     render(<ModelStore onClose={() => undefined} />)
     await screen.findAllByTestId('store-card')
@@ -603,7 +624,7 @@ describe('Hugging Face cards: will it run here, and how it connects', () => {
     fireEvent.click(within(c).getByRole('button', { name: 'Details' }))
     expect(within(c).getByText(/OddPipeline/)).toBeTruthy()
     fireEvent.click(within(c).getByRole('button', { name: 'Ask agent' }))
-    expect(useStudio.getState().agentDraft).toBe('Bring in acme/odd for this PC')
+    expect(useStudio.getState().agentDraft).toBe('Bring in acme/odd for this PC, with every input it takes (pictures, clips, sounds, settings), and tell me what does not work here')
     expect(useStudio.getState().agentOpen).toBe(true)
     // The agent window shows over the library: the library closes.
     expect(onClose).toHaveBeenCalled()

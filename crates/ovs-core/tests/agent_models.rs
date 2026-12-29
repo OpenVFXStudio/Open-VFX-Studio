@@ -715,7 +715,7 @@ pub(crate) fn agent_actor() -> Value {
 }
 
 fn write_model_body(r: Value, adapter: &str) -> Value {
-    json!({ "recipe": r, "adapter": adapter, "example": example(), "actor": agent_actor() })
+    json!({ "recipe": r, "adapter": adapter, "example": example(), "notes": { "leavesOut": [] }, "actor": agent_actor() })
 }
 
 /// The engine makes a real 0.5 s tone for every run.
@@ -755,7 +755,7 @@ async fn a_model_is_written_with_its_notes() {
     makes_a_tone(&engine);
     let (core, _models) = core_with(engine.clone(), Arc::new(Hub)).await;
     let mut body = write_model_body(recipe("musicgen-small"), ADAPTER);
-    body["notes"] = json!({ "examples": [{ "inputs": { "nosuch": 1 } }] });
+    body["notes"] = json!({ "examples": [{ "inputs": { "nosuch": 1 } }], "leavesOut": [] });
     let r = core.post("/api/models/agent", body.clone()).await;
     assert_eq!(r.status, 400, "{}", r.text());
     assert!(r.text().contains("nosuch"), "{}", r.text());
@@ -765,6 +765,7 @@ async fn a_model_is_written_with_its_notes() {
     let notes = json!({
         "examples": [{ "inputs": example(), "source": "https://example.com/card" }],
         "weaknesses": ["No singing."],
+        "leavesOut": ["A melody to follow: out of memory here."],
     });
     body["notes"] = notes.clone();
     let r = core.post("/api/models/agent", body).await;
@@ -781,6 +782,45 @@ async fn a_model_is_written_with_its_notes() {
     assert_eq!(saved, notes, "{m}");
 }
 
+/// A new model says what its connection leaves out (the makers' inputs nobody can use then), `[]` when nothing; the
+/// library shows it. Without that nothing starts and nobody is asked; a fix of the same model need not say it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_model_says_what_its_connection_leaves_out() {
+    let engine = ScriptedEngine::new();
+    makes_a_tone(&engine);
+    let (core, _models) = core_with(engine.clone(), Arc::new(Hub)).await;
+    let mut body = write_model_body(recipe("musicgen-small"), ADAPTER);
+    for notes in [
+        Value::Null,
+        json!("Short prompts."),
+        json!({ "weaknesses": ["No singing."] }),
+        json!({ "leavesOut": null }),
+    ] {
+        body["notes"] = notes;
+        let r = core.post("/api/models/agent", body.clone()).await;
+        assert_eq!(r.status, 400, "{}", r.text());
+        assert!(r.text().contains("notes.leavesOut"), "{}", r.text());
+    }
+    let none = core.get("/api/models/approvals").await.json();
+    assert_eq!(none["approvals"], json!([]));
+
+    let out = "A melody to follow: out of memory here.";
+    body["notes"] = json!({ "leavesOut": [out] });
+    let r = core.post("/api/models/agent", body.clone()).await;
+    assert_eq!(r.json()["error"]["code"], "NeedsApproval", "{}", r.text());
+    assert_eq!(approve_first(&core).await["state"], "done");
+    let store = core.get("/api/models/store").await.json();
+    let cards = store["cards"].as_array().unwrap();
+    let card = cards.iter().find(|c| c["id"] == "musicgen-small").unwrap();
+    assert_eq!(card["leavesOut"], json!([out]), "{card}");
+
+    // A change of the one that works.
+    body.as_object_mut().unwrap().remove("notes");
+    body["adapter"] = json!(format!("{ADAPTER}# mended\n"));
+    let r = core.post("/api/models/agent", body).await;
+    assert_eq!(r.json()["error"]["code"], "NeedsApproval", "{}", r.text());
+}
+
 /// With "install without asking" on, a written model installs and is tried at once, its notes kept.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_agent_model_installs_at_once_when_the_user_lets_agents_install() {
@@ -789,7 +829,7 @@ async fn a_new_agent_model_installs_at_once_when_the_user_lets_agents_install() 
     let (core, _models) = core_with(engine.clone(), Arc::new(Hub)).await;
     let_agents_install(&core).await;
     let mut body = write_model_body(recipe("musicgen-small"), ADAPTER);
-    body["notes"] = json!({ "weaknesses": ["No singing."] });
+    body["notes"] = json!({ "weaknesses": ["No singing."], "leavesOut": [] });
     let r = core.post("/api/models/agent", body).await;
     assert_eq!(r.status, 200, "{}", r.text());
     let j = job_done(&core, r.json()["id"].as_str().unwrap()).await;

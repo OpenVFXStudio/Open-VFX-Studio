@@ -93,6 +93,8 @@ export type StoreCard = {
   note?: string | null
   /** An agent-made model written by older model rules: what each newer version of the rules added (the core's lines). */
   rulesBehind?: string[]
+  /** What the makers' model can do and its connection does not offer, as the agent that made it said. */
+  leavesOut?: string[]
   /** An entry of the public model collection: what is known of it on this kind of PC. */
   collection?: Entry | null
   /** Its files are in the models' folder, but this OVS did not put them there and has not checked them: Install does. */
@@ -402,6 +404,7 @@ type CardProps = {
   onFix: (c: StoreCard) => void
   /** Asks the agent to update an agent-made model written by older model rules. */
   onUpdateRules: (c: StoreCard) => void
+  onAddMissing: (c: StoreCard) => void
 }
 
 /** Why a model did not run here: the cause where it is known, and what the program said behind Details. */
@@ -413,7 +416,7 @@ function TryError({ text, say }: { text: string; say: (why: string | null) => st
   )
 }
 
-function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onUpdate, onAskAgent, onFix, onUpdateRules }: CardProps) {
+function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onInstall, onRemove, onUpdate, onAskAgent, onFix, onUpdateRules, onAddMissing }: CardProps) {
   const m = useT()
   const lang = useStudio((s) => s.lang)
   const summary = modelSummary(c, lang)
@@ -528,6 +531,19 @@ function Card({ c, refused, hidden, inspected, seen, gen, retry, connected, onIn
           </ul>
           <button type="button" onClick={() => onUpdateRules(c)}>
             {connected ? m.modelStore.updateWithAgent : m.modelStore.connectAgent}
+          </button>
+        </div>
+      )}
+      {!!c.leavesOut?.length && (
+        <div className="store-rules">
+          <p className="store-left-out">{m.modelStore.leavesOut}</p>
+          <ul className="store-rules-lines">
+            {c.leavesOut.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => onAddMissing(c)}>
+            {connected ? m.modelStore.askAgentButton : m.modelStore.connectAgent}
           </button>
         </div>
       )}
@@ -852,6 +868,11 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
     useStudio.getState().askAgent(m.modelStore.updateRulesText(c.name))
     onClose()
   }
+  // Its connection leaves something out: the agent adds it.
+  const addMissing = (c: StoreCard) => {
+    useStudio.getState().askAgent(m.modelStore.addMissingText(c.name))
+    onClose()
+  }
   // An empty section: the agent is asked to find a model that does it and make it work here.
   const askAgentFor = (what: string) => {
     useStudio.getState().askAgent(m.modelStore.askAgentFor(what))
@@ -989,6 +1010,7 @@ export function ModelStore({ onClose, start }: { onClose: () => void; start?: St
                     onAskAgent={askAgent}
                     onFix={fix}
                     onUpdateRules={updateRules}
+                    onAddMissing={addMissing}
                   />
                 ))}
               </ul>

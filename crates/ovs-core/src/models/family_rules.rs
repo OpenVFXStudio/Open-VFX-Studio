@@ -4,7 +4,7 @@
 //! stamps [`FAMILY_RULES`] into the family; [`behind`] says what changed since a family's number.
 
 /// The current version of the rules (guide topic `bring-models-in`, its "Rules history").
-pub const FAMILY_RULES: u32 = 5;
+pub const FAMILY_RULES: u32 = 6;
 
 /// What each version of the rules added, oldest first. Version 1 is everything before 0.1.3. The guide's "Rules
 /// history" lists the same lines (a test keeps them in step).
@@ -33,6 +33,12 @@ pub const HISTORY: &[(u32, &str)] = &[
          card's quality and its hint saying what each option is, who made it, what gets worse and how much faster; \
          the agent asks the user before the first run.",
     ),
+    (
+        6,
+        "Give the user every input and setting the makers' model takes (first and last picture, reference pictures, \
+         clips and sounds, a negative prompt, length, size, seed), not only those the first request needs; what stays \
+         out goes in notes.leavesOut, with why.",
+    ),
 ];
 
 /// The lines of every version newer than `rules` (a family without a number counts as 1).
@@ -54,10 +60,10 @@ mod tests {
         assert_eq!(behind(None).len(), HISTORY.len());
         assert_eq!(
             behind(Some(2)),
-            vec![HISTORY[1].1, HISTORY[2].1, HISTORY[3].1]
+            vec![HISTORY[1].1, HISTORY[2].1, HISTORY[3].1, HISTORY[4].1]
         );
-        assert_eq!(behind(Some(4)), vec![HISTORY[3].1]);
-        assert_eq!(FAMILY_RULES, 5, "rule 5: a fast path is an asked choice");
+        assert_eq!(behind(Some(5)), vec![HISTORY[4].1]);
+        assert_eq!(FAMILY_RULES, 6, "rule 6: every input the model takes");
         assert!(behind(Some(FAMILY_RULES)).is_empty());
     }
 

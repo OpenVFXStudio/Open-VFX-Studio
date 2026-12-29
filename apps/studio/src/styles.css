@@ -2225,6 +2225,10 @@ button.danger:hover:not(:disabled) {
   align-items: flex-start;
   gap: 4px;
 }
+.store-left-out {
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
 .store-rules-lines {
   margin: 0;
   padding-left: 16px;

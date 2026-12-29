@@ -1150,14 +1150,17 @@ export const en = {
     olderRules: 'Made with older model rules. Missing:',
     updateWithAgent: 'Update',
     updateRulesText: (name: string) => `Update the model ${name} for OVS's current model rules (its rulesBehind in inspect_model), then try it again`,
+    /** What the makers’ model can do and its connection does not offer; its agent said so in the notes. */
+    leavesOut: 'OVS does not offer all this model can do. Missing:',
+    addMissingText: (name: string) => `Add to the connection of ${name} what it leaves out (notes.leavesOut in inspect_model), as far as this PC runs it, then try each new input and tell me what does not work here`,
     empty: 'No models match.',
     close: 'Close',
     inspecting: 'Checking how it runs here…',
     connect: { ready: 'Runs on this PC', agent: 'Needs the agent', cantRun: "Can't run here" },
     askAgentButton: 'Ask agent',
-    askAgentText: (repo: string) => `Bring in ${repo} for this PC`,
+    askAgentText: (repo: string) => `Bring in ${repo} for this PC, with every input it takes (pictures, clips, sounds, settings), and tell me what does not work here`,
     /** An empty section of the library: what goes in the agent's message box (`what` from capAsk). */
-    askAgentFor: (what: string) => `Find a model that ${what} and runs on this PC, then make it work in OVS`,
+    askAgentFor: (what: string) => `Find a model that ${what} and runs on this PC, then make it work in OVS with every input it takes`,
     /** What a model of each library section does, as it reads inside askAgentFor. */
     capAsk: {
       'text-to-image': 'makes images',

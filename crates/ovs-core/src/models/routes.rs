@@ -383,11 +383,20 @@ async fn decide(State(app): State<AppState>, Path(id): Path<String>, Body(b): Bo
     }
 }
 
-/// The `notes` of a model being written, checked against its recipe's inputs before anything else happens.
+/// The `notes` of a model being written, checked against its recipe's inputs before anything else happens. A new model,
+/// and one brought up to newer rules, says what its connection leaves out.
 async fn notes_given(
     app: &AppState,
     b: &Value,
 ) -> Result<Option<(String, super::notes::Notes)>, ApiError> {
+    let id = b["recipe"]["id"].as_str().unwrap_or_default();
+    let there = match app.models.recipe(id) {
+        Some(r) => app.models.rules_behind(&r).is_empty(),
+        None => super::agent::next_recipe(&app.models.paths, id).is_some(),
+    };
+    if !there && !super::notes::says_what_it_leaves_out(&b["notes"]) {
+        return Err(ApiError::invalid(super::notes::SAY_LEAVES_OUT));
+    }
     let Some(given) = b.get("notes").filter(|n| !n.is_null()) else {
         return Ok(None);
     };
