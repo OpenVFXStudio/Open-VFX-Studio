@@ -35,7 +35,7 @@ pub const COLLECTION: &str = "OpenVFXStudio/ovs-model-adapters";
 
 /// When the newest list known at this release was made (its `generated`; empty: none was). An older one is an old copy
 /// served again, which an OVS that has no list yet could not tell otherwise. Set at each release.
-pub const REGISTRY_FLOOR: &str = "2026-12-27T06:29:08.206Z";
+pub const REGISTRY_FLOOR: &str = "2026-12-29T18:55:40.578Z";
 
 /// The maintainer's public key (its private half lives outside the repository).
 pub const REGISTRY_PUBLIC_KEY: [u8; 32] = [
