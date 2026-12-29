@@ -1683,7 +1683,7 @@ dependencies = [
 
 [[package]]
 name = "ovs"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "clap",
  "fastrand",
@@ -1699,7 +1699,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1737,11 +1737,11 @@ dependencies = [
 
 [[package]]
 name = "ovs-disk"
-version = "0.2.3"
+version = "0.2.4"
 
 [[package]]
 name = "ovs-mcp"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.22.1",
  "form_urlencoded",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-media"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "fastrand",
  "ovs-disk",
@@ -1776,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-project"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "fastrand",
  "indexmap",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "ovs-render"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.22.1",
  "chromiumoxide",
@@ -1812,11 +1812,11 @@ dependencies = [
 
 [[package]]
 name = "ovs-signature"
-version = "0.2.3"
+version = "0.2.4"
 
 [[package]]
 name = "ovs-tools"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.22.1",
  "form_urlencoded",
@@ -1838,7 +1838,7 @@ checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
 
 [[package]]
 name = "pastey"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
