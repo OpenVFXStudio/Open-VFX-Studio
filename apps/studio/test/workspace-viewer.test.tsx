@@ -8,6 +8,18 @@ import { useStudio } from '../src/store'
 import { command, onCommandKey } from '../src/timeline/commands'
 import { buildFixture } from './fixtures'
 
+// jsdom has no PointerEvent: without one, pointer events lose their button and coordinates.
+if (!('PointerEvent' in globalThis)) {
+  class PointerEventShim extends MouseEvent {
+    pointerId: number
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init)
+      this.pointerId = init.pointerId ?? 0
+    }
+  }
+  ;(globalThis as { PointerEvent?: unknown }).PointerEvent = PointerEventShim
+}
+
 const area = { w: 800, h: 450 }
 const W = 1920
 const H = 1080
@@ -104,6 +116,53 @@ describe('the viewer', () => {
     expect(screen.getByTestId('preview').className).toContain('full')
     expect(screen.getByRole('group', { name: 'Playback' })).toBeTruthy()
     fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useViewer.getState().full).toBe(false)
+  })
+
+  it('in full screen the whole video is a line: a press goes there, a drag looks through it', () => {
+    render(<Preview />)
+    expect(screen.queryByTestId('full-line'), 'the timeline is in sight').toBeNull()
+    press('f')
+    const line = screen.getByRole('slider', { name: 'Place in the video' })
+    vi.spyOn(line, 'getBoundingClientRect').mockReturnValue({ left: 100, width: 1000 } as DOMRect)
+    const last = Number(line.getAttribute('aria-valuemax'))
+    const at = () => useStudio.getState().playhead
+    fireEvent.pointerDown(line, { button: 0, clientX: 600 })
+    expect(at()).toBe(Math.floor((last + 1) / 2))
+    fireEvent.pointerMove(line, { clientX: 100 })
+    expect(at()).toBe(0)
+    fireEvent.pointerMove(line, { clientX: 5000 })
+    expect(at()).toBe(last)
+    expect(within(line).getByText(screen.getByTestId('timecode').textContent!), 'the time under the pointer').toBeTruthy()
+    fireEvent.pointerUp(line)
+    fireEvent.pointerMove(line, { clientX: 100 })
+    expect(at(), 'let go').toBe(last)
+    fireEvent.keyDown(line, { key: 'ArrowLeft' })
+    expect(at()).toBe(last - 1)
+  })
+
+  it('what played goes on once the line is let go', () => {
+    render(<Preview />)
+    press('f')
+    const line = screen.getByTestId('full-line')
+    vi.spyOn(line, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 1000 } as DOMRect)
+    const playing = () => useStudio.getState().playing
+    fireEvent.click(screen.getByTestId('btn-play'))
+    fireEvent.pointerDown(line, { button: 0, clientX: 200 })
+    expect(playing()).toBe(false)
+    fireEvent.pointerUp(line)
+    expect(playing()).toBe(true)
+    fireEvent.click(screen.getByTestId('btn-play'))
+    fireEvent.pointerDown(line, { button: 0, clientX: 300 })
+    fireEvent.pointerUp(line)
+    expect(playing()).toBe(false)
+  })
+
+  it('full screen has a button out of it', () => {
+    render(<Preview />)
+    press('f')
+    const out = screen.getAllByRole('button', { name: 'Full screen' }).find((b) => !b.closest('.viewer-head'))!
+    fireEvent.click(out)
     expect(useViewer.getState().full).toBe(false)
   })
 

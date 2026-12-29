@@ -321,6 +321,7 @@ export const editorJa: Pick<Messages, Part> = {
     playback: '再生',
     previousFrame: '前のフレーム',
     nextFrame: '次のフレーム',
+    place: '動画内の位置',
     loopAll: '動画全体をループ',
     speed: '再生速度',
     loopRange: '範囲をループ',

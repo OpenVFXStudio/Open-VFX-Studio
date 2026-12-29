@@ -545,6 +545,7 @@ export const work: Pick<
     playback: '播放控制',
     previousFrame: '上一個影格',
     nextFrame: '下一個影格',
+    place: '影片中的位置',
     loopAll: '循環播放整部影片',
     speed: '播放速度',
     loopRange: '循環播放範圍',

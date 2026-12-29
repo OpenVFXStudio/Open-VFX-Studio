@@ -2253,6 +2253,7 @@ export const en = {
     playback: 'Playback',
     previousFrame: 'Previous frame',
     nextFrame: 'Next frame',
+    place: 'Place in the video',
     /** The loop button: what it repeats. */
     loopAll: 'Loop the whole video',
     /** How fast the preview plays (the choice beside Play). */

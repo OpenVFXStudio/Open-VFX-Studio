@@ -655,6 +655,7 @@ export const editing: Editing = {
     playback: 'Wiedergabe',
     previousFrame: 'Voriger Frame',
     nextFrame: 'Nächster Frame',
+    place: 'Stelle im Video',
     loopAll: 'Ganzes Video in Schleife',
     speed: 'Wiedergabetempo',
     loopRange: 'Bereich in Schleife',

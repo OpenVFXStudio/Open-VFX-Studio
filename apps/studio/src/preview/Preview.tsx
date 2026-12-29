@@ -10,7 +10,8 @@ import { useGraded } from '../colour/live'
 import { Overlay } from './Overlay'
 import { OnPicture } from './OnPicture'
 import { noteSize, useHand, usePartsOf, withHand } from './inHand'
-import { BeforeBadge, SafeAreas, useFullScreenEnds, ViewerHead } from './ViewerHead'
+import { BeforeBadge, LEAVE_FULL, SafeAreas, Switch, useFullScreenEnds, ViewerHead } from './ViewerHead'
+import { FullLine } from './FullLine'
 import { clampPan, fitZoom, plainLooks, useViewer, zoomTo, type Pan } from './viewer'
 import { SPEEDS, usePreviewPrefs } from './prefs'
 import { useVoiceTake } from '../voice/useVoiceTake'
@@ -988,6 +989,12 @@ export function Preview() {
     setRate(0)
     useStudio.getState().setPlayhead(playhead + d)
   }
+  /** What played as the line of full screen was taken in the hand: it goes on once that is let go. */
+  const heldRate = useRef(0)
+  const holdLine = (inHand: boolean) => {
+    if (inHand) heldRate.current = rate
+    setRate(inHand ? 0 : heldRate.current)
+  }
   // Space plays and pauses from anywhere in the studio (handled on the window below), except while typing.
   const toggleRef = useRef(toggle)
   toggleRef.current = toggle
@@ -1092,6 +1099,9 @@ export function Preview() {
         <ReframePoint />
         <VoiceOverPicture />
       </div>
+      {full && !taking && (
+        <FullLine at={playhead} end={end} fps={fps} range={range} markers={sequences.get(currentSequence ?? '')?.markers ?? []} onGo={(f) => useStudio.getState().setPlayhead(f)} onHold={holdLine} />
+      )}
       <div ref={bar} className="transport">
         <div className="transport-time">
           <span data-testid="timecode" className="timecode">{timeCode(playhead, fps)}</span>
@@ -1124,7 +1134,14 @@ export function Preview() {
           <PlaySpeed rate={rate} onPick={(v) => rate !== 0 && setRate(v)} />
           <VoiceButton />
         </div>
-        <PreviewVolume />
+        {full ? (
+          <div className="transport-end">
+            <PreviewVolume />
+            <Switch id="fullScreen" on d={LEAVE_FULL} />
+          </div>
+        ) : (
+          <PreviewVolume />
+        )}
       </div>
       <SourceViewer mt={mt} moved={full} />
     </div>

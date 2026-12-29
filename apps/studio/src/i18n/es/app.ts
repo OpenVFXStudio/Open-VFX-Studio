@@ -494,6 +494,7 @@ export const appEs = {
     playback: 'Reproducción',
     previousFrame: 'Fotograma anterior',
     nextFrame: 'Fotograma siguiente',
+    place: 'Posición en el vídeo',
     loopAll: 'Repetir todo el video',
     speed: 'Velocidad de reproducción',
     loopRange: 'Repetir el rango',

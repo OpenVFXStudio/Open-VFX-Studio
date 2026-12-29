@@ -14,14 +14,17 @@ const ICON: Partial<Record<CommandId, string>> = {
   inspector: 'M4 5h16v14H4zM14.5 5v14',
 }
 
-/** A command as a button: its icon, its name while there is room, its key in the tooltip. */
-function Switch({ id, on, named }: { id: CommandId; on: boolean; named?: true }) {
+/** Out of full screen: the corners point inwards. */
+export const LEAVE_FULL = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5'
+
+/** A command as a button: its icon (`d`: another one), its name while there is room, its key in the tooltip. */
+export function Switch({ id, on, named, d = ICON[id] }: { id: CommandId; on: boolean; named?: true; d?: string }) {
   const m = useT()
   const name = command(id).title(m)
   return (
     <button type="button" className="icon viewer-switch" aria-label={name} title={tooltip(id, m)} aria-pressed={on} onClick={() => command(id).run?.()}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d={ICON[id]} />
+        <path d={d} />
       </svg>
       {named && <span>{name}</span>}
     </button>

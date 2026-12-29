@@ -2091,6 +2091,7 @@ export const ptBR: Messages = {
     playback: 'Reprodução',
     previousFrame: 'Quadro anterior',
     nextFrame: 'Próximo quadro',
+    place: 'Posição no vídeo',
     loopAll: 'Repetir o vídeo inteiro',
     speed: 'Velocidade de reprodução',
     loopRange: 'Repetir o intervalo',

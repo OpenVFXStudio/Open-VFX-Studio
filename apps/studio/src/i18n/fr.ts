@@ -2105,6 +2105,7 @@ export const fr: Messages = {
     playback: 'Lecture',
     previousFrame: 'Image précédente',
     nextFrame: 'Image suivante',
+    place: 'Position dans la vidéo',
     loopAll: 'Lire toute la vidéo en boucle',
     speed: 'Vitesse de lecture',
     loopRange: 'Lire la plage en boucle',

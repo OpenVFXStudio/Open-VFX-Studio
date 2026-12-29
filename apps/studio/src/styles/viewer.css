@@ -199,3 +199,87 @@
   display: none;
 }
 
+/* The whole video as a line, over the transport of full screen (preview/FullLine.tsx). */
+.full-row {
+  flex: none;
+  padding: 0 calc(16px + var(--orb-beside, 0px)) 0 16px;
+}
+.full-line {
+  position: relative;
+  height: 26px;
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+}
+.full-line i {
+  position: absolute;
+  pointer-events: none;
+}
+.full-track {
+  left: 0;
+  right: 0;
+  top: 14px;
+  height: 4px;
+  border-radius: var(--r-small);
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.full-line:is(:hover, :active, :focus-visible) .full-track {
+  top: 13px;
+  height: 6px;
+}
+.full-range {
+  top: -3px;
+  bottom: -3px;
+  background: var(--tl-range);
+}
+.full-done {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: inherit;
+  background: var(--brand);
+}
+.full-mark {
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink-2);
+}
+.full-knob {
+  top: 9px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.full-line:focus-visible .full-knob {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.full-time {
+  position: absolute;
+  bottom: 100%;
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: var(--r-small);
+  background: var(--mark-edge);
+  color: var(--mark);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.transport-end {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 10px;
+}
+.transport-end .viewer-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

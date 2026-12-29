@@ -2099,6 +2099,7 @@ export const ko: Messages = {
     playback: '재생 컨트롤',
     previousFrame: '이전 프레임',
     nextFrame: '다음 프레임',
+    place: '영상 안 위치',
     loopAll: '영상 전체 반복 재생',
     speed: '재생 속도',
     loopRange: '구간 반복 재생',
