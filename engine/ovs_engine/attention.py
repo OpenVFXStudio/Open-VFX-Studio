@@ -20,6 +20,9 @@ from ovs_engine.util import device_of
 # diffusers' backend names (models/attention_dispatch.py): PyTorch's own kernels, no extra package.
 CANDIDATES = ("_native_cudnn", "_native_efficient", "native")
 NATIVE = "native"
+# Attention takes four times as long at twice the length: past this one the race costs minutes (200 s at 65,536 tokens on an
+# RTX 5090) and the kernels keep their order.
+LONGEST_TIMED = 16384
 WARM = 2
 TIMED = 3
 
@@ -27,9 +30,9 @@ Timer = Callable[[str, int, int, int], float]
 
 
 def bucket(tokens: int) -> int:
-    """The next power of two at or above `tokens`: close sequence lengths share one answer."""
+    """The next power of two at or above `tokens`, [`LONGEST_TIMED`] at most: close sequence lengths share one answer."""
     n = 1
-    while n < max(1, int(tokens)):
+    while n < min(LONGEST_TIMED, max(1, int(tokens))):
         n *= 2
     return n
 

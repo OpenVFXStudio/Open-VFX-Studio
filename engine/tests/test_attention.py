@@ -62,10 +62,23 @@ class PickTest(unittest.TestCase):
 
     def test_a_close_shape_shares_the_answer(self) -> None:
         timer, _ = timer_of({"_native_cudnn": 1.0, "_native_efficient": 2.0, "native": 3.0})
-        self.pick(timer, tokens=20000)
+        self.pick(timer, tokens=9000)
         again, calls = timer_of({})
-        self.assertEqual(self.pick(again, tokens=30000), "_native_cudnn")  # both under 32768
+        self.assertEqual(self.pick(again, tokens=15000), "_native_cudnn")  # both under 16384
         self.assertEqual(calls, [])
+
+    def test_a_long_shape_is_timed_at_a_shorter_length(self) -> None:
+        # The race at 65,536 tokens took 200 s of a first video on an RTX 5090, with the winner it has at 16,384.
+        lengths = []
+
+        def timer(backend: str, heads: int, dim: int, tokens: int) -> float:
+            lengths.append(tokens)
+            return 0.1
+
+        attention.pick(56, 128, 66566, self.cache, timer=timer, gpu="G", torch_version="2")
+        self.assertEqual(set(lengths), {16384})
+        attention.pick(56, 128, 15000, self.cache, timer=timer, gpu="G", torch_version="2")
+        self.assertEqual(len(lengths), 3, "one answer for every length from there up")
 
     def test_a_backend_that_raises_is_skipped(self) -> None:
         timer, _ = timer_of({"_native_cudnn": RuntimeError("no cuDNN attention"), "_native_efficient": 5.0, "native": 4.0})
