@@ -17,7 +17,10 @@ use super::browser::SceneBrowser;
 use super::sandbox::{
     SCENE_ASSET_BASE, SCENE_LIBS_URL, SCENE_ORIGIN, Serve, said, sandbox_page, scene_page_url,
 };
-use super::{RenderError, at_head_start, bundle_scene, import_map, scene_runtime_path, sha};
+use super::{
+    RenderError, at_head_start, bundle_scene, import_map, opened_when_ready, scene_runtime_path,
+    sha,
+};
 use crate::js::{js_json_number, js_num};
 use base64::Engine as _;
 use chromiumoxide::Page;
@@ -285,6 +288,10 @@ pub async fn prepare_scene(req: SceneRenderReq) -> Result<PreparedScene, RenderE
     if !req.alpha {
         parts.push("opaque".into());
     }
+    // What was drawn before a page waited for its fonts and pictures may have measured them wrong.
+    if bundle.page_path.is_some() {
+        parts.push("opened when ready".into());
+    }
     let key = sha(&parts.iter().map(|s| s.as_bytes()).collect::<Vec<_>>());
     let cached_file = ovs_media::cache_of(&req.project_dir)
         .join("scenes")
@@ -338,14 +345,14 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
         tokio::fs::create_dir_all(&dir).await?;
         // I4: the page is served from a synthetic origin; asset() resolves there and only project files are reachable.
         let inject = format!(
-            "<script>globalThis.__OVS_ASSET_BASE__={}</script>",
+            "<script>globalThis.__OVS_ASSET_BASE__={};{GONE_JS}globalThis.__ovsNotThere=[];addEventListener('error',(e)=>{{const g=ovsGone(e);if(g)__ovsNotThere.push(g)}},true);</script>",
             serde_json::to_string(SCENE_ASSET_BASE).unwrap_or_default()
         );
         // First in the head (never before the doctype, which would switch the page to quirks mode).
         let html = at_head_start(&bundle.html, &inject);
         // An HTML scene imports the checked libraries by name.
         let html = match bundle.page_path {
-            Some(_) => at_head_start(&html, &import_map(SCENE_LIBS_URL, "")),
+            Some(_) => opened_when_ready(&at_head_start(&html, &import_map(SCENE_LIBS_URL, ""))),
             None => html,
         };
         let own = match req.browser {
@@ -590,7 +597,13 @@ impl NetWatch {
             if !ev.request.url.starts_with("data:") {
                 self.pending
                     .insert(ev.request_id.inner().clone(), ev.request.url.clone());
-                let markup = ev.initiator.r#type == InitiatorType::Parser;
+                // An HTML scene's markup is written piece by piece (open_when_ready.js).
+                let written = || {
+                    let stack = ev.initiator.stack.as_ref()?;
+                    Some(stack.call_frames.first()?.function_name == "ovsWrite")
+                };
+                let markup =
+                    ev.initiator.r#type == InitiatorType::Parser || written().unwrap_or(false);
                 let asset = matches!(
                     ev.r#type,
                     Some(ResourceType::Font | ResourceType::Stylesheet)
@@ -905,7 +918,7 @@ async fn open_scene_page(
     });
     // The page's own list of its loads (gone.js and absent.js read it) would stop at 250.
     page.execute(AddScriptToEvaluateOnNewDocumentParams::new(format!(
-        "globalThis.__OVS_CONFIG__={config};{GONE_JS}performance.setResourceTimingBufferSize(1e6);globalThis.__ovsNotThere=[];addEventListener('error',(e)=>{{const g=ovsGone(e);if(g)__ovsNotThere.push(g)}},true);"
+        "globalThis.__OVS_CONFIG__={config};performance.setResourceTimingBufferSize(1e6);"
     )))
     .await
     .map_err(cdp("cannot inject the scene config"))?;
@@ -965,7 +978,7 @@ async fn open_scene_page(
         cancel,
         tokio::time::timeout(
             SEEK_TIMEOUT,
-            eval(&sp.page, "window.__ovs.ready.then(() => true)"),
+            eval(&sp.page, "Promise.resolve(window.__ovsOpened).then(() => window.__ovs.ready).then(() => true)"),
         ),
     )
     .await?;

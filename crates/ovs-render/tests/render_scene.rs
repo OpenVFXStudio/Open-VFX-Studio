@@ -392,6 +392,37 @@ async fn renders_a_hand_written_html_scene() {
     assert_eq!(frames_of(&r.out_file), 10);
 }
 
+/// A scene opens only as fast as its fonts arrive (`open_when_ready.js`; with late ones: packages/scene/test).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scene_measures_its_text_in_its_own_font_from_its_first_line_on() {
+    prerequisites();
+    let Some(font) = [
+        "C:/Windows/Fonts/impact.ttf",
+        "/System/Library/Fonts/Supplemental/Impact.ttf",
+    ]
+    .iter()
+    .find(|f| Path::new(f).is_file()) else {
+        return;
+    };
+    let _slot = CHROMES.acquire().await.unwrap();
+    let t = render_project();
+    std::fs::copy(font, t.path().join("scenes/own.ttf")).unwrap();
+    t.write(
+        "scenes/measured.html",
+        r#"<!doctype html><html><head><style>@font-face { font-family: Own; src: url(own.ttf) }
+html { background: red } #x { font: 40px Own, monospace }</style></head><body><span id="x">iiiiiiii</span><script>
+const once = x.offsetWidth
+ovs.onFrame(() => { if (document.fonts.check('40px Own') && x.offsetWidth === once) document.documentElement.style.background = 'lime' })
+</script></body></html>"#,
+    );
+    let mut r = base(t.path(), "scenes/measured.html", json!({}), 3, 640, 360);
+    r.out_file = Some(t.path().join("m.mov"));
+    let r = render_scene(r).await.unwrap();
+    let px = rgba_frame0(&r.out_file, 640, 360);
+    let at = (300 * 640 + 600) * 4;
+    assert!(px[at] < 60 && px[at + 1] > 190, "{:?}", &px[at..at + 4]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn r37_lays_out_at_the_layout_project_size_and_scales_to_the_output_size() {
     prerequisites();
@@ -1413,6 +1444,14 @@ async fn a_missing_resource_the_markup_asks_for_fails_the_frame_naming_it() {
         err.to_string().contains("https://localhost:1/theme.css"),
         "{err}"
     );
+    // What the scene's own script fetches is its own to handle, also while the page opens.
+    t.write(
+        "scenes/own.html",
+        "<!doctype html><html><head><script>fetch('https://localhost:1/own.json').catch(() => {})</script></head><body>x</body></html>",
+    );
+    render_scene(base(proj, "scenes/own.html", json!({}), 1, 64, 36))
+        .await
+        .unwrap();
 }
 
 /// A project file is named by its place in the project, as it is written there: not by the address the page has for it.

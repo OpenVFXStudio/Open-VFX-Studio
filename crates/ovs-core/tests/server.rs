@@ -1425,7 +1425,7 @@ async fn serves_scene_pages_with_the_media_asset_base_r20() {
     let r = core.get("/media/scene-page?src=scenes/plain.html").await;
     assert_eq!(r.status, 200);
     assert!(r.header("content-type").unwrap().contains("text/html"));
-    let body = r.text();
+    let body = opened_page(&r.text());
     let base = format!(
         "globalThis.__OVS_ASSET_BASE__=\"http://127.0.0.1:{}/media/\"",
         core.port
@@ -1445,7 +1445,7 @@ async fn serves_scene_pages_with_the_media_asset_base_r20() {
         )
         .await;
     assert_eq!(with_mt.status, 200);
-    assert!(with_mt.text().contains(&format!(
+    assert!(opened_page(&with_mt.text()).contains(&format!(
         "globalThis.__OVS_ASSET_QUERY__=\"?mt={}\"",
         core.media_token
     )));
@@ -1464,11 +1464,7 @@ async fn serves_scene_pages_with_the_media_asset_base_r20() {
             None,
         )
         .await;
-    assert!(
-        via_cookie
-            .text()
-            .contains("globalThis.__OVS_ASSET_QUERY__=\"\"")
-    );
+    assert!(opened_page(&via_cookie.text()).contains("globalThis.__OVS_ASSET_QUERY__=\"\""));
     // postMessage bridge: the sandboxed iframe is driven from the studio.
     let t = with_mt.text();
     for s in [
@@ -1713,7 +1709,7 @@ async fn the_html_scene_page_maps_the_checked_libraries_and_serves_them() {
         )
         .await;
     assert_eq!(r.status, 200);
-    let body = r.text();
+    let body = opened_page(&r.text());
     let map = body
         .find("<script type=\"importmap\">")
         .expect("an import map");

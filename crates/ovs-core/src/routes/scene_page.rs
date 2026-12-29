@@ -413,10 +413,10 @@ async fn scene_page_for(
     );
     // An HTML scene imports the checked libraries by name.
     let html = match bundle.page_path {
-        Some(_) => ovs_render::scene::at_head_start(
+        Some(_) => ovs_render::scene::opened_when_ready(&ovs_render::scene::at_head_start(
             &html,
             &ovs_render::scene::import_map(&format!("{origin}/media/scene-libs/"), &query),
-        ),
+        )),
         None => html,
     };
     Ok((

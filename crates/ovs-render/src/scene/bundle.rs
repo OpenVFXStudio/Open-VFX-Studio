@@ -235,6 +235,19 @@ pub fn effect_page_with_head(page: &str, snippets: &[&str]) -> String {
     format!("{header}{rest}")
 }
 
+/// The page that opens `html` (a finished scene page) piece by piece, no script of it before the fonts and pictures above
+/// it are there (`open_when_ready.js`). The last step of the preview and of the render: both open a scene the same way.
+/// `__ovsOpened` resolves once the page is written.
+pub fn opened_when_ready(html: &str) -> String {
+    let page = serde_json::to_string(html)
+        .unwrap_or_default()
+        .replace('<', "\\u003c");
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><script>{}\novsOpenWhenReady({page})</script></head><body></body></html>",
+        include_str!("open_when_ready.js")
+    )
+}
+
 /// `snippet` inserted as the first thing in the page's head: after `<head …>`, else after `<html …>`, else after
 /// the doctype, else at the very start (never before the doctype, which would switch the page to quirks mode).
 pub fn at_head_start(html: &str, snippet: &str) -> String {

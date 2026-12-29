@@ -13,7 +13,7 @@ pub use browser::{
 };
 pub use bundle::{
     SCENE_LIBS, SceneBundle, at_head_start, bundle_scene, effect_header_end, effect_page_with_head,
-    esbuild_path, import_map, resolve_esbuild,
+    esbuild_path, import_map, opened_when_ready, resolve_esbuild,
 };
 pub use ovs_media::CancellationToken;
 pub use render_scene::{

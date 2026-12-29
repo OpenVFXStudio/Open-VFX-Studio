@@ -855,3 +855,12 @@ pub fn a_sound() -> Vec<u8> {
     out.extend(data);
     out
 }
+
+/// The page a scene's answer opens piece by piece (`open_when_ready.js`); it has to be one.
+pub fn opened_page(answer: &str) -> String {
+    let (_, page) = answer
+        .rsplit_once("\novsOpenWhenReady(")
+        .unwrap_or_else(|| panic!("not opened when ready: {answer}"));
+    let page = page.strip_suffix(")</script></head><body></body></html>");
+    serde_json::from_str(page.expect("the end of the page")).expect("the page as a string")
+}

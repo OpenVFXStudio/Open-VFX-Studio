@@ -194,7 +194,7 @@ async fn a_scene_opens_at_its_own_path_so_relative_files_load() {
         .raw("GET", &format!("{base}/?scene=1&duration=30"), &[], None)
         .await;
     assert_eq!(page.status, 200, "{}", page.text());
-    let body = page.text();
+    let body = opened_page(&page.text());
     assert!(
         body.contains("ovs.onFrame") || body.contains("forwardOnly"),
         "the HTML runtime"

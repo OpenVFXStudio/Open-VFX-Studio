@@ -109,7 +109,10 @@ async fn an_example_plays_as_a_scene_page_without_being_copied() {
     let page = |rest: &str| format!("/media/__ovs__/{mt}/{rest}?scene=1&duration=90");
     let r = core.get(&page("__examples__/text-hook.html")).await;
     assert_eq!(r.status, 200, "{}", r.text());
-    assert!(r.text().contains("window.__ovs.seek"), "a scene page");
+    assert!(
+        opened_page(&r.text()).contains("window.__ovs.seek"),
+        "a scene page"
+    );
     assert!(!dir.join("scenes/text-hook.html").exists());
     for bad in ["__examples__/nope.html", "__examples__/..%2FAGENTS.md"] {
         let r = core.get(&page(bad)).await;
