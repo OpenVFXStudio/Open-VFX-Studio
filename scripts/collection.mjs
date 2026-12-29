@@ -32,12 +32,14 @@ const parts = (key) => {
 /** The jobs of OVS a model can do and the version of each contract: the same table as JOBS in models/builds.rs. */
 export const JOBS = { 'clean-sound': 1, 'track-points': 1, 'remove-object': 1, 'cut-out': 1, 'upscale-video': 1, 'frames-between': 1 }
 
-const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'releases', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds']
+const RECIPE = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'licenseName', 'commercial', 'reviewed', 'shipped', 'vramGb', 'diskGb', 'platforms', 'python', 'files', 'releases', 'inputs', 'output', 'family', 'runner', 'repo', 'revision', 'remoteCode', 'keepLoaded', 'needsOvs', 'job', 'builds', 'news']
 const REQUIRED = ['id', 'name', 'kind', 'capabilities', 'summary', 'summaryKo', 'guide', 'license', 'commercial', 'vramGb', 'diskGb', 'python', 'files', 'inputs', 'output', 'needsOvs', 'builds']
 const BUILD = ['state', 'tried', 'why', 'limits', 'files', 'python', 'adapter', 'vramGb', 'diskGb', 'settings', 'versions']
 /** The weights of a build in one size, the best first: the same as Version in models/builds.rs. */
 const VERSION = ['id', 'vramGb', 'diskGb', 'files', 'tried', 'limits', 'settings']
 const TRIED = ['date', 'system', 'card', 'driver', 'work', 'seconds', 'note']
+/** A line on what a version changed: OVS says it to who has the version before. The same as News in models/builds.rs. */
+const NEWS = ['date', 'text', 'textKo']
 const FILES = ['repo', 'revision', 'allow', 'gated', 'sha256']
 const RELEASE = ['url', 'size', 'sha256']
 /** The same rule as models/release.rs: a file of a GitHub release, and nothing that could be read as another host or path. */
@@ -114,6 +116,13 @@ export function checkEntry(dir, today = latestDay()) {
     if (JOBS[r.job.id] !== r.job.contract) say(`OVS has no job ${r.job.id} by contract ${r.job.contract}`)
     if (!r.capabilities?.includes(r.job.id)) say(`capabilities does not name its job, ${r.job.id}`)
   }
+  if (r.news !== undefined && !(Array.isArray(r.news) && r.news.length)) say('news is a list of what its versions changed, the newest first')
+  ;(Array.isArray(r.news) ? r.news : []).forEach((n, i) => {
+    unknown('news', n, NEWS)
+    if (!/^\d{4}-\d\d-\d\d$/.test(n.date ?? '') || n.date > today) say('news: the day it came out, like 2026-12-30')
+    if (i && n.date > r.news[i - 1].date) say('news: the newest comes first')
+    for (const k of ['text', 'textKo']) if (typeof n[k] !== 'string' || !n[k].trim() || n[k].length > 160) say(`news: ${k} is one line for who uses it, at most 160 characters`)
+  })
   if (r.remoteCode) say('it runs Python out of its download (remoteCode); the collection holds only adapters we wrote')
   const own = !r.runner && !r.family
 
@@ -465,6 +474,17 @@ export function verifyList(root, hex = appKey()) {
   return JSON.stringify(has) === JSON.stringify(listed(root, has.generated)) ? [] : ['an entry changed since the list was signed']
 }
 
+/** The entries whose code or packages are others than in the signed list and that do not say what changed (`news`): who has
+ *  the version before is asked to update, and is to know what for. */
+function unsaid(root) {
+  const file = path.join(root, 'models', 'index.json')
+  if (!existsSync(file)) return []
+  const before = new Map((json(file).recipes ?? []).map((e) => [e.id, e]))
+  const code = (e) => JSON.stringify(e.files.filter((f) => !['recipe.json', 'LICENSE', 'NOTICE'].includes(f.path)))
+  const news = (e) => JSON.stringify(e.card?.news ?? [])
+  return listed(root, '').recipes.filter((e) => before.has(e.id) && code(before.get(e.id)) !== code(e) && news(before.get(e.id)) === news(e)).map((e) => e.id)
+}
+
 /** Checks, writes and signs everything. Returns `{changed, generated}` or throws one plain sentence. */
 export function release(root, keyFile, { hex = appKey(), now = new Date() } = {}) {
   if (!keyFile) throw new Error('Say where your key is: --key <file>.')
@@ -481,6 +501,8 @@ export function release(root, keyFile, { hex = appKey(), now = new Date() } = {}
   if (mine !== hex) throw new Error('This key is not the one the app trusts, so OVS would refuse the list. Nothing was changed.')
   const wrong = checkAll(root)
   if (Object.keys(wrong).length) throw new Error(`The entries are not ready. Nothing was changed.\n${told(wrong)}`)
+  const silent = unsaid(root)
+  if (silent.length) throw new Error(`Say in "news" of recipe.json what changed for who uses it: ${silent.join(', ')}. Nothing was changed.`)
   const changed = writePages(root)
   const file = path.join(root, 'models', 'index.json')
   if (verifyList(root, hex).length) {

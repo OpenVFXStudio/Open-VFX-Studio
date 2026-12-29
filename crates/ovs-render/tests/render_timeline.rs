@@ -1115,6 +1115,7 @@ async fn prepared_scenes_keep_the_scene_cache_key() {
         "layout 640x360".into(),
         "2".into(),
         "frames 0+2".into(),
+        "opened when ready".into(),
     ];
     let key = sha(&parts.iter().map(|s| s.as_bytes()).collect::<Vec<_>>());
     let file = proj.join("cache").join("scenes").join(format!("{key}.mov"));

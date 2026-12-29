@@ -395,6 +395,7 @@ export const fr: Messages = {
   viewer: {
     zoom: 'Zoom',
     zoomHint: 'Zoom (Ctrl+molette). Faites glisser avec le bouton du milieu pour déplacer.',
+    leaveFull: 'Quitter le plein écran',
     fit: 'Ajuster',
     before: 'Sans effets ni couleur',
   },

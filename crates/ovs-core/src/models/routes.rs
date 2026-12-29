@@ -30,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/models/documents", get(documents))
         .route("/api/models/documents/text", get(document))
         .route("/api/models/registry/refresh", post(registry_refresh))
+        .route("/api/models/updates", get(updates))
         .route("/api/models/approvals", get(approvals))
         .route("/api/models/approvals/{id}", post(decide))
         .route("/api/models/agent", post(write_model))
@@ -97,6 +98,17 @@ async fn store_list(State(app): State<AppState>, uri: axum::http::Uri) -> J {
         out["list"] = list;
     }
     Ok(Json(out))
+}
+
+/// The newer versions of installed models that wait for the user ([`super::collection::Update`]). Asks nobody.
+async fn updates(State(app): State<AppState>) -> J {
+    // An entry is this PC's build of it: the card must be known.
+    let _ = app.models.gpu().await;
+    let m = app.models.clone();
+    let list = tokio::task::spawn_blocking(move || super::collection::updates(&m))
+        .await
+        .map_err(|e| crate::errors::ApiError::internal(e.to_string()))?;
+    Ok(Json(json!(list)))
 }
 
 /// The installed add-ons and the verified ones not installed: `[{...record, label, installed, verified, blocked?}]`.

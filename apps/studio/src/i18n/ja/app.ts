@@ -365,6 +365,7 @@ export const appJa: Pick<Messages, Part> = {
   viewer: {
     zoom: 'ズーム',
     zoomHint: 'ズーム (Ctrl+ホイール)。中ボタンのドラッグで移動します。',
+    leaveFull: '全画面表示を終了',
     fit: '全体表示',
     before: 'エフェクトとカラーなし',
   },

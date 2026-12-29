@@ -205,6 +205,7 @@ export const screens: Pick<Messages, Screens> = {
   viewer: {
     zoom: '缩放',
     zoomHint: '缩放（Ctrl+滚轮）。按住中键拖动可移动画面。',
+    leaveFull: '退出全屏',
     fit: '适合',
     before: '未应用效果和调色',
   },

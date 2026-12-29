@@ -416,6 +416,7 @@ export const en = {
   viewer: {
     zoom: 'Zoom',
     zoomHint: 'Zoom (Ctrl+wheel). Drag with the middle button to move.',
+    leaveFull: 'Leave full screen',
     fit: 'Fit',
     before: 'Without effects and colour',
   },

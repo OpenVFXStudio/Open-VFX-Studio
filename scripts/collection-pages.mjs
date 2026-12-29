@@ -224,6 +224,7 @@ function page(r) {
     '',
     esc(r.guide),
     '',
+    ...(r.news?.length ? ['## What changed', '', ...r.news.map((n) => `- ${n.date}: ${esc(n.text)}`), ''] : []),
     '## What is downloaded',
     '',
     ...files(r.files ?? []),

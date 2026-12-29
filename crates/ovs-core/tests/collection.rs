@@ -201,6 +201,12 @@ pub(crate) async fn card(s: &Setup, id: &str) -> Option<Value> {
     cards.into_iter().find(|c| c["id"] == id)
 }
 
+async fn updates(s: &Setup) -> Value {
+    let r = s.core.api("GET", "/api/models/updates", None).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    r.json()
+}
+
 /// Every call to `uv` or the engine whose arguments or input name `what`.
 fn calls(s: &Setup, what: &str) -> Vec<String> {
     let all = s.engine.calls.lock().unwrap();
@@ -714,12 +720,26 @@ async fn an_update_is_offered_and_taken_by_the_user_only() {
         card(&s, "ovs.cleaner").await.unwrap()["collection"]["newer"],
         Value::Null
     );
-    let mut newer = entry("cleaner", json!({}));
+    assert_eq!(updates(&s).await, json!([]));
+    let news = json!([{"date": "2026-12-30", "text": "Four times faster.", "textKo": "4배 빨라요."}, {"date": "2026-12-20", "text": "First."}]);
+    let mut newer = entry("cleaner", json!({ "news": news }));
     newer[1].1 = "def generate(i, o, r): return 2".into();
     site.publish("22", &[newer.clone()], json!({}));
     refresh(&s).await.unwrap();
     let c = card(&s, "ovs.cleaner").await.unwrap();
     assert_eq!(c["collection"]["newer"], true, "{c}");
+    assert_eq!(c["collection"]["news"], news, "{c}");
+    // Said by itself, with what it changes and which version it is.
+    let said = updates(&s).await;
+    assert_eq!(said[0]["id"], "ovs.cleaner", "{said}");
+    assert_eq!(said[0]["name"], "cleaner of the collection");
+    assert_eq!(said[0]["news"], news);
+    let version = said[0]["version"].clone();
+    let mut third = newer.clone();
+    third[1].1 = "def generate(i, o, r): return 2 # 3".into();
+    site.publish("23", &[third], json!({}));
+    refresh(&s).await.unwrap();
+    assert_ne!(updates(&s).await[0]["version"], version, "another version");
     // Nothing was taken by itself.
     let adapter = s
         .models
@@ -746,6 +766,30 @@ async fn an_update_is_offered_and_taken_by_the_user_only() {
     );
     let c = card(&s, "ovs.cleaner").await.unwrap();
     assert_eq!(c["collection"]["newer"], Value::Null, "{c}");
+    assert_eq!(updates(&s).await, json!([]), "taken");
+    // The next one says only what is new to it.
+    let more = json!([{"date": "2026-12-31", "text": "Quieter."}, news[0], news[1]]);
+    let mut fourth = entry("cleaner", json!({ "news": more }));
+    fourth[1].1 = "def generate(i, o, r): return 4".into();
+    site.publish("24", &[fourth], json!({}));
+    refresh(&s).await.unwrap();
+    assert_eq!(updates(&s).await[0]["news"], json!([more[0]]));
+    let gone = json!({"withdrawn": [{"id": "cleaner", "why": "No."}]});
+    site.publish("25", &[newer], gone);
+    refresh(&s).await.unwrap();
+    assert_eq!(
+        updates(&s).await,
+        json!([]),
+        "a withdrawn one has no update"
+    );
+    site.publish(
+        "26",
+        &[entry("cleaner", json!({}))],
+        json!({"withdrawn": []}),
+    );
+    refresh(&s).await.unwrap();
+    let done = install(&s, "ovs.cleaner", json!({"update": true})).await;
+    assert_eq!(done["state"], "done", "{done}");
     assert_eq!(
         install(&s, "ovs.cleaner", json!({"update": true})).await["error"]["code"],
         "NoUpdate"

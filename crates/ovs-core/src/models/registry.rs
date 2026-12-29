@@ -11,10 +11,10 @@
 //! replaces the add-on entries; `blocked` present replaces `blocked.json`; a field that is absent leaves its part
 //! of that folder as it is. `scripts/registry-sign.mjs` makes and signs lists.
 //!
-//! The list is that of the public model collection ([`COLLECTION`]). It is fetched when a person or an agent looks at
-//! the library and the one here is a day old ([`refresh_when_due`]), at start only for a model OVS brought itself once
-//! ([`bring_left_behind`]); the request says nothing of the
-//! person but that it is OVS. What somebody between OVS and the site can do: withhold a new list (its age is shown),
+//! The list is that of the public model collection ([`COLLECTION`]). It is fetched when the one here is a day old
+//! ([`refresh_when_due`]): when a person or an agent looks at the library, and by itself only while a model of it is
+//! installed ([`watch`]: a newer version is said, never taken), or for a model OVS brought itself once
+//! ([`bring_left_behind`]). The request says nothing of the person but that it is OVS. What somebody between OVS and the site can do: withhold a new list (its age is shown),
 //! or serve an old one to an OVS that never had a newer one (not older than [`REGISTRY_FLOOR`]). An older list than the
 //! one here, a changed file and a made-up list are all refused.
 //!
@@ -417,6 +417,19 @@ pub async fn bring_left_behind(m: Arc<Models>) {
     while registry_url().is_some() && !super::collection::left_behind(&m).is_empty() {
         refresh_when_due(&m, false).await;
         tokio::time::sleep(Duration::from_millis(SOON as u64)).await;
+    }
+}
+
+/// While OVS runs: the list once a day when a model of it is installed, so that who does not open the library learns of
+/// a newer version too.
+pub async fn watch(m: Arc<Models>) {
+    while registry_url().is_some() {
+        let here = m.clone();
+        let any = move || super::collection::any_installed(&here);
+        if tokio::task::spawn_blocking(any).await.unwrap_or(false) {
+            refresh_when_due(&m, false).await;
+        }
+        tokio::time::sleep(Duration::from_millis(HOUR as u64)).await;
     }
 }
 

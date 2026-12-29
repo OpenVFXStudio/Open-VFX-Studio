@@ -432,6 +432,10 @@ export const collectionDe: typeof collectionEn = {
     forThisPc: 'Für diesen PC',
     withdrawn: (why) => `Von OVS zurückgezogen: ${why}`,
     newer: 'Es gibt eine neuere Version.',
+    updates: 'Modell-Updates',
+    hasNew: (name) => `Neue Version von ${name}.`,
+    haveNew: (n) => `Für ${n} Modelle gibt es eine neue Version.`,
+    updateAll: 'Alle aktualisieren',
     update: 'Aktualisieren',
     // modelStore.page ("Modellseite", on Hugging Face) can stand below it.
     page: 'Mehr zum Modell',

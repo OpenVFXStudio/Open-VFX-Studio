@@ -42,9 +42,23 @@ pub struct Entry {
     /// this PC's was laid over the recipe.
     #[serde(default, skip_serializing)]
     pub builds: BTreeMap<String, Build>,
+    /// What its versions changed, in the maintainers' words, the newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub news: Vec<News>,
     /// This PC's build, once chosen.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub build: Option<Here>,
+}
+
+/// One line on what a version changed for who uses it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct News {
+    pub date: String,
+    pub text: String,
+    /// The same in Korean, for the Korean UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_ko: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

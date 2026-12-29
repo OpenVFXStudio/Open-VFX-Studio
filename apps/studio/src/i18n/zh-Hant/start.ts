@@ -395,6 +395,7 @@ export const start: Pick<
   viewer: {
     zoom: '縮放',
     zoomHint: '縮放（Ctrl+滾輪）。用滑鼠中鍵拖曳來移動畫面。',
+    leaveFull: '離開全螢幕',
     fit: '符合',
     before: '不含特效和調色',
   },

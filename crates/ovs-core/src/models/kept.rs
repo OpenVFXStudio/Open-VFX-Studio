@@ -108,6 +108,13 @@ pub(super) fn write_all(dir: &Path, files: &Files) -> io::Result<()> {
 }
 
 /// Names entry `id` with just these files.
+/// The short name of the version of entry `id` in `dir`.
+pub(super) fn version_of(id: &str, dir: &Path) -> Option<String> {
+    let mut d = digest(id, &read(dir)?);
+    d.truncate(SHORT);
+    Some(d)
+}
+
 fn digest(id: &str, files: &Files) -> String {
     let mut h = Sha256::new();
     h.update(id.as_bytes());

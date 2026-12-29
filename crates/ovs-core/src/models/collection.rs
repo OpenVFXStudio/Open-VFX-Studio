@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::builds::{self, Here, JobOf, LeftOut, Pick, State};
+use super::builds::{self, Here, JobOf, LeftOut, News, Pick, State};
 use super::family::{self, Family};
 use super::recipe::{self, ModelFiles, Recipe};
 use super::{Models, agent, download, install, kept, list, registry, store};
@@ -263,6 +263,9 @@ pub struct Info {
     /// Installed, and the list has another version of what this PC uses of it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub newer: bool,
+    /// What the other version brings that this one lacks, the newest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub news: Vec<News>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub withdrawn: Option<Withdrawn>,
 }
@@ -271,13 +274,68 @@ pub struct Info {
 pub fn info(m: &Models, r: &Recipe) -> Option<Info> {
     let listed = from_list(m, r);
     let withdrawn = withdrawn(m, r);
-    (listed || withdrawn.is_some()).then(|| Info {
-        build: r.entry.build.clone(),
-        job: r.entry.job.clone(),
-        page: registry::page(entry_id(&r.id)).filter(|_| listed),
-        newer: listed && withdrawn.is_none() && newer(m, &r.id).is_some(),
-        withdrawn,
+    (listed || withdrawn.is_some()).then(|| {
+        let newer = newer(m, &r.id).filter(|_| listed && withdrawn.is_none());
+        Info {
+            build: r.entry.build.clone(),
+            job: r.entry.job.clone(),
+            page: registry::page(entry_id(&r.id)).filter(|_| listed),
+            newer: newer.is_some(),
+            news: newer.map(|n| news_since(r, n)).unwrap_or_default(),
+            withdrawn,
+        }
     })
+}
+
+/// What `newer` says it changed and the installed `r` does not.
+fn news_since(r: &Recipe, newer: Recipe) -> Vec<News> {
+    let mut news = newer.entry.news;
+    news.retain(|n| !r.entry.news.contains(n));
+    news
+}
+
+/// A newer version of an installed entry that this PC can take: what the studio says by itself.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Update {
+    pub id: String,
+    pub name: String,
+    /// Which version it is: another one is said again to who put this one off.
+    pub version: String,
+    pub news: Vec<News>,
+}
+
+/// The installed entries of the list, by the recipe they run with.
+fn installed_entries(m: &Models) -> Vec<Recipe> {
+    let mut all = m.recipes();
+    all.retain(|r| from_list(m, r) && m.installed(&r.id));
+    all
+}
+
+/// Whether anything here can have a newer version one day.
+pub(super) fn any_installed(m: &Models) -> bool {
+    !installed_entries(m).is_empty()
+}
+
+pub(super) fn updates(m: &Models) -> Vec<Update> {
+    let of = |r: Recipe| {
+        if withdrawn(m, &r).is_some() {
+            return None;
+        }
+        let n = newer(m, &r.id)?;
+        let runs = |b: &Here| b.state != State::DoesNotRun;
+        if !n.entry.build.as_ref().is_none_or(runs) {
+            return None;
+        }
+        let entry = entry_id(&r.id);
+        Some(Update {
+            version: kept::version_of(entry, &m.paths.registry_newer().join(entry))?,
+            id: r.id.clone(),
+            name: n.name.clone(),
+            news: news_since(&r, n),
+        })
+    };
+    installed_entries(m).into_iter().filter_map(of).collect()
 }
 
 /// The family of `r`, an entry of the list: the one beside its recipe, else (nothing of it is here) what the list says.

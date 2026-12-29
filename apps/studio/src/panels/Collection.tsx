@@ -3,6 +3,8 @@
 // or has a newer version, the question before one nobody tried is installed, and what is to say of the list itself.
 import { useT } from '../i18n'
 import { formats } from '../i18n/format'
+import { newsText, type News } from '../modelUpdates'
+import { useStudio } from '../store'
 import { Ask } from '../ui/Ask'
 import { sizeText } from '../downloadSize'
 import '../styles/collection.css'
@@ -15,6 +17,8 @@ export type Entry = {
   build?: { state: 'tried' | 'not-tried' | 'does-not-run'; tried?: Tried; why?: string; limits?: string; version?: string; versions?: Weights[] }
   page?: string
   newer?: boolean
+  /** What the newer version brings, the newest first. */
+  news?: News[]
   withdrawn?: { id: string; why: string }
 }
 /** `list` of the library's answer: the collection's list as this PC has it. `coming`: a new one is on its way. */
@@ -30,10 +34,11 @@ export const unproven = (e: Entry | null | undefined) => untried(e) || !!e?.with
 /** On the card: only what changes what the person does. */
 export function EntryLines({ entry, installed }: { entry: Entry; installed: boolean }) {
   const c = useT().collection
+  const lang = useStudio((s) => s.lang)
   return (
     <>
       {entry.withdrawn && <p className="store-error">{c.withdrawn(entry.withdrawn.why)}</p>}
-      {entry.newer && <p className="store-because">{c.newer}</p>}
+      {entry.newer && <p className="store-because">{formats().sentences([c.newer, ...(entry.news ?? []).map((n) => newsText(n, lang))])}</p>}
       {entry.build?.state === 'does-not-run' && !installed && entry.build.why && <p className="store-because">{entry.build.why}</p>}
     </>
   )

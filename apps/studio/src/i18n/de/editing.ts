@@ -136,6 +136,7 @@ export const editing: Editing = {
   viewer: {
     zoom: 'Zoom',
     zoomHint: 'Zoom (Strg+Mausrad). Zum Verschieben mit der mittleren Maustaste ziehen.',
+    leaveFull: 'Vollbild beenden',
     fit: 'Einpassen',
     before: 'Ohne Effekte und Farbe',
   },

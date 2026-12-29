@@ -13,6 +13,7 @@ import { PathPrompt } from './PathPrompt'
 import { FirstTry } from './FirstTry'
 import { ModelApprovals } from './ModelApprovals'
 import { ModelsNotice } from './ModelsNotice'
+import { ModelUpdates } from './ModelUpdates'
 import { RecoveryNotice } from './RecoveryNotice'
 import { RecordingAsk } from './RecordingAsk'
 import { ClosingAsk, ClosingNotice, ClosingStrip } from './ClosingAsk'
@@ -215,6 +216,7 @@ function Notices() {
       <RecoveryNotice />
       <ModelsNotice />
       <UpdateNotice />
+      <ModelUpdates />
       <ModelApprovals />
       <FirstTry />
       <RecordingAsk />

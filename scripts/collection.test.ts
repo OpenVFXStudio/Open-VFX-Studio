@@ -279,6 +279,19 @@ describe('checking an entry', () => {
     expect(Object.fromEntries([...table.matchAll(/\("([a-z-]+)", (\d+)\)/g)].map((m) => [m[1], Number(m[2])]))).toEqual(JOBS)
   })
 
+  it('takes a line on what each version changed, in two languages, and shows it on the page', () => {
+    const news = [{ date: '2026-12-22', text: 'Twice as fast.', textKo: '두 배 빨라요.' }, { date: '2026-12-20', text: 'Keeps whispers.', textKo: '속삭임을 남겨요.' }]
+    expect(wrongWith({ news })).toBe('')
+    expect(wrongWith({ news: [news[1], news[0]] })).toContain('the newest comes first')
+    expect(wrongWith({ news: [] })).toContain('news is a list')
+    expect(wrongWith({ news: [{ date: '2026-12-22', text: 'Faster.' }] })).toContain('textKo is one line')
+    expect(wrongWith({ news: [{ ...news[0], text: 'x'.repeat(161) }] })).toContain('at most 160')
+    expect(wrongWith({ news: [{ ...news[0], date: '22.12.' }] })).toContain('the day it came out')
+    const { root } = collection(recipe({ news }))
+    writePages(root)
+    expect(readFileSync(path.join(root, 'models/cleaner/README.md'), 'utf8')).toContain('## What changed\n\n- 2026-12-22: Twice as fast.\n- 2026-12-20: Keeps whispers.\n')
+  })
+
   it('refuses an entry that is withdrawn and still there', () => {
     const { root } = collection()
     writeFileSync(path.join(root, 'withdrawn.json'), JSON.stringify([{ id: 'cleaner', why: 'Broken.', date: '2026-12-21' }]))
@@ -437,6 +450,11 @@ describe('a release', () => {
     // Any change of an entry shows; a clock that went back does not make an older list.
     writeFileSync(path.join(dir, 'adapter.py'), `${ADAPTER}\n`)
     expect(verifyList(root, hex)).toEqual(['an entry changed since the list was signed'])
+    // Who has it is asked to update: not without saying what for.
+    expect(() => release(root, key, { hex, now: at('2026-12-24T00:00:00Z') })).toThrow(/what changed.*cleaner/)
+    expect(verifyList(root, hex)).toEqual(['an entry changed since the list was signed'])
+    const news = [{ date: '2026-12-24', text: 'Twice as fast.', textKo: '두 배 빨라요.' }]
+    writeFileSync(path.join(dir, 'recipe.json'), JSON.stringify(recipe({ news }), null, 2) + '\n')
     expect(() => release(root, key, { hex, now: at('2026-12-22T00:00:00Z') })).toThrow(/clock/)
     // Another key's signature does not pass.
     expect(verifyList(root, publicHex(pem()))[0]).toContain('does not fit')

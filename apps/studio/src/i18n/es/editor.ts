@@ -380,6 +380,7 @@ export const editorEs = {
   viewer: {
     zoom: 'Zoom',
     zoomHint: 'Zoom (Ctrl+rueda). Arrastra con el botón central para mover.',
+    leaveFull: 'Salir de pantalla completa',
     fit: 'Ajustar',
     before: 'Sin efectos ni color',
   },

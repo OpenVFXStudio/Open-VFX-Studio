@@ -389,6 +389,7 @@ export const ptBR: Messages = {
   viewer: {
     zoom: 'Zoom',
     zoomHint: 'Zoom (Ctrl+roda do mouse). Arraste com o botão do meio para mover.',
+    leaveFull: 'Sair da tela cheia',
     fit: 'Ajustar',
     before: 'Sem efeitos nem cor',
   },

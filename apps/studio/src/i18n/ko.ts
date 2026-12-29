@@ -407,6 +407,7 @@ export const ko: Messages = {
   viewer: {
     zoom: '확대',
     zoomHint: '확대 (Ctrl+휠). 가운데 버튼으로 끌면 옮겨져요',
+    leaveFull: '전체 화면 나가기',
     fit: '맞춤',
     before: '효과와 색 적용 전',
   },

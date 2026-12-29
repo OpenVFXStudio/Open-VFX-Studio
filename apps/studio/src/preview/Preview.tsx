@@ -1137,7 +1137,7 @@ export function Preview() {
         {full ? (
           <div className="transport-end">
             <PreviewVolume />
-            <Switch id="fullScreen" on d={LEAVE_FULL} />
+            <Switch id="fullScreen" on d={LEAVE_FULL} label={m.viewer.leaveFull} />
           </div>
         ) : (
           <PreviewVolume />

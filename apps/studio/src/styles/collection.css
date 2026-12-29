@@ -14,3 +14,25 @@
   margin: 0 10px;
   font-size: var(--fs-tiny);
 }
+
+/* Under the notice of several updates: a line for each (panels/ModelUpdates.tsx). */
+.model-updates-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.model-updates-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.model-updates-list span {
+  min-width: 0;
+}
+.model-updates-list button {
+  flex: none;
+}

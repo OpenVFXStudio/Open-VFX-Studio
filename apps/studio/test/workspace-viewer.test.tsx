@@ -161,7 +161,8 @@ describe('the viewer', () => {
   it('full screen has a button out of it', () => {
     render(<Preview />)
     press('f')
-    const out = screen.getAllByRole('button', { name: 'Full screen' }).find((b) => !b.closest('.viewer-head'))!
+    const out = screen.getByRole('button', { name: 'Leave full screen' })
+    expect(out.title).toBe('Leave full screen (F)')
     fireEvent.click(out)
     expect(useViewer.getState().full).toBe(false)
   })
