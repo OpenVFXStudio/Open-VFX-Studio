@@ -15,7 +15,7 @@
   <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest"><img src=".github/readme/btn-mac.png" alt="Download for Mac" height="46"></a>
 </p>
 
-<p align="center">Public beta (v0.2.2) for Windows and Macs with Apple silicon</p>
+<p align="center">Public beta (v0.2.3) for Windows and Macs with Apple silicon</p>
 
 <p align="center">
   <a href="https://github.com/OpenVFXStudio/Open-VFX-Studio/releases/latest"><img src="https://img.shields.io/github/v/release/OpenVFXStudio/Open-VFX-Studio?style=flat&label=release&labelColor=23272a&color=1f9d6f" alt="Latest release"></a>
