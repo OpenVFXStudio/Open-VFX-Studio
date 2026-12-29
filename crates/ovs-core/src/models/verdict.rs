@@ -65,6 +65,7 @@ pub struct Candidate {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RamReason {
+    /// What waits in RAM with that setting at More where that is enough, else what the smallest versions take.
     pub need_gb: f64,
     /// The PC's RAM times the user's share for models (Settings: RAM for waiting models).
     pub may_gb: f64,

@@ -55,6 +55,9 @@ pub fn card_for(budget_gb: f64) -> f64 {
     budget_gb + VRAM_MARGIN_GB + DESKTOP_ALLOWANCE_GB
 }
 
+/// What a Mac keeps for macOS and its programs when a model's parts fill its one memory from both sides.
+const MAC_SPARE_GB: f64 = 6.0;
+
 /// Why no pick could be made.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PickError {
@@ -451,18 +454,21 @@ pub fn install_plan(f: &Family, sys: &SystemInfo, prefs: Prefs) -> InstallPlan {
     let most = crate::settings::RAM_SHARE_CHOICES
         .into_iter()
         .fold(prefs.ram_share, f64::max);
-    let ram = waits(f, b, q).map(|need_gb| RamReason {
-        need_gb,
-        may_gb: b.ram_gb,
-        enough_with_more: waits(
-            f,
-            Budget {
-                ram_gb: sys.ram_gb * most,
-                ..b
-            },
-            q,
-        )
-        .is_none(),
+    let more = Budget {
+        ram_gb: sys.ram_gb * most,
+        ..b
+    };
+    let ram = waits(f, b, q).map(|need_gb| {
+        // With More another split may do, with less in RAM than the smallest set would take: its number goes with the advice.
+        let then = split_with(f, more, q).filter(|s| {
+            super::gpu::has_own_memory(&sys.gpu)
+                || s.on_gpu_gb + s.in_ram_gb <= sys.ram_gb - MAC_SPARE_GB
+        });
+        RamReason {
+            need_gb: then.as_ref().map_or(need_gb, |s| s.in_ram_gb),
+            may_gb: b.ram_gb,
+            enough_with_more: then.is_some(),
+        }
     });
     let mut seen: Vec<&ModelFiles> = Vec::new();
     let mut disk_gb = 0.0;
@@ -493,6 +499,36 @@ pub fn install_plan(f: &Family, sys: &SystemInfo, prefs: Prefs) -> InstallPlan {
 /// The GB that would have to wait in RAM and have no room there: a run with `b` would not start. `None`: it would.
 fn waits(f: &Family, b: Budget, q: Quality) -> Option<f64> {
     solve(slots(f, None, q).ok()?, b, q).1.map(|e| e.need_gb)
+}
+
+/// What a pick keeps on the GPU and what waits in or streams from RAM.
+struct Split {
+    on_gpu_gb: f64,
+    in_ram_gb: f64,
+}
+
+/// How the pick for `b` lies in memory; `None`: it would not start.
+fn split_with(f: &Family, b: Budget, q: Quality) -> Option<Split> {
+    let (pick, None) = solve(slots(f, None, q).ok()?, b, q) else {
+        return None;
+    };
+    let mut split = Split {
+        on_gpu_gb: 0.0,
+        in_ram_gb: 0.0,
+    };
+    for (part, chosen) in &pick.parts {
+        let v = f.parts[part]
+            .variants
+            .iter()
+            .find(|v| v.id == chosen.variant)?;
+        let side = if chosen.place == Place::Gpu {
+            &mut split.on_gpu_gb
+        } else {
+            &mut split.in_ram_gb
+        };
+        *side += v.vram_gb;
+    }
+    Some(split)
 }
 
 /// `list` with each repository and commit once: its `allow` patterns joined (empty `allow` = all files).
@@ -928,6 +964,55 @@ mod tests {
             let run = pick_run(&f, &all_installed(&f), b, Quality::default());
             assert_eq!(run.is_err(), plan(ram).ram.is_some(), "{ram}");
         }
+    }
+
+    /// Qwen-Image on a 24 GB card with 32 GB of RAM: at the smallest, encoder and transformer both wait in RAM (30.7 GB);
+    /// with More the encoder alone does, and the transformer is on the card.
+    fn waits_with_its_encoder_alone() -> Family {
+        let mut f = family();
+        f.parts.get_mut("text_encoder").unwrap().variants =
+            vec![var("bf16", Precision::Bf16, 16.6)];
+        f.parts.get_mut("transformer").unwrap().variants = vec![
+            var("q6", Precision::Q6, 18.9),
+            var("q4", Precision::Q4, 14.1),
+        ];
+        f
+    }
+
+    #[test]
+    fn the_advice_to_give_models_more_ram_names_what_waits_then() {
+        let f = waits_with_its_encoder_alone();
+        let short = install_plan(&f, &pc(24.0, 32.0), Prefs::default())
+            .ram
+            .unwrap();
+        assert_eq!((short.may_gb, short.enough_with_more), (16.0, true));
+        assert!(
+            (short.need_gb - 16.6).abs() < 1e-9,
+            "More is 24 GB: {short:?}"
+        );
+        // Where More does not do, what the smallest takes.
+        let short = install_plan(&f, &pc(24.0, 20.0), Prefs::default())
+            .ram
+            .unwrap();
+        assert!(!short.enough_with_more && short.need_gb > 30.0, "{short:?}");
+    }
+
+    /// A Mac's GPU works in the same memory: parts on it and parts that wait must fit the Mac together.
+    #[test]
+    fn a_mac_is_told_to_give_more_only_when_the_whole_fits_its_memory() {
+        let f = waits_with_its_encoder_alone();
+        let plan = |gpu, ram, ram_share| {
+            let mut mac = pc(gpu, ram);
+            mac.gpu.vendor = "apple".into();
+            let quality = Quality::default();
+            install_plan(&f, &mac, Prefs { quality, ram_share })
+                .ram
+                .unwrap()
+        };
+        // 18.9 and 16.6 GB on a Mac with 32.
+        let short = plan(24.0, 32.0, 0.5);
+        assert!(!short.enough_with_more && short.need_gb > 30.0, "{short:?}");
+        assert!(plan(32.0, 48.0, 0.25).enough_with_more);
     }
 
     /// Apple's GPUs have no fp8: torch stops at the first layer ("Trying to convert Float8_e4m3fn to the MPS backend").
