@@ -1,4 +1,6 @@
 // Dark / light mode: the setting (System, Dark, Light), where it is kept, and who is told when it changes.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { loadThemePref, resolveTheme, saveThemePref, startTheme } from '../src/theme'
@@ -83,4 +85,10 @@ describe('theme setting', () => {
     expect(localStorage.getItem('ovs.theme')).toBe('dark')
     stop()
   })
+})
+
+// --tally-ink is the letters' colour on the orange itself; on a card it is dark on dark, and white on white.
+it('the word that an agent made a model is written in an ink for cards', () => {
+  const css = readFileSync(join(import.meta.dirname, '../src/styles.css'), 'utf8')
+  expect(css.match(/\.store-badge\.agent \{([^}]*)\}/)?.[1]).toContain('var(--ink-2)')
 })

@@ -3335,7 +3335,7 @@ button.danger:hover:not(:disabled) {
   white-space: pre;
 }
 .store-badge.agent {
-  color: var(--tally-ink);
+  color: var(--ink-2);
 }
 
 /* A history row says at most two lines (an import names two files, then how many more); the whole on hover. */
