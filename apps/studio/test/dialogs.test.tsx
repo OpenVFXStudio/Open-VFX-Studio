@@ -76,7 +76,7 @@ describe('focus when a dialog closes (motion on)', () => {
     const box = within(screen.getByRole('dialog', { name: 'Agent' })).getByRole('textbox') as HTMLTextAreaElement
     expect(document.activeElement).toBe(box)
     // The request reads as a sentence: what the model does, not the section's title.
-    expect(box.value).toBe('Find a model that removes backgrounds and runs on this PC, then make it work in OVS')
+    expect(box.value).toBe('Find a model that removes backgrounds and runs on this PC, then make it work in OVS with every input it takes')
   })
 
   it('Library › Ask the agent: with an agent in its own app the request stands there to copy, and the focus is in the agent’s window', async () => {
