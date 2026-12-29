@@ -145,6 +145,12 @@ connections say the version this card holds, then `write_model` when none fits (
   `torch.OutOfMemoryError`: it parks the other parts, empties the cache and tries again, then in tiles (as OVS's
   generic family does). Check every input path in the trial (text only, and with each picture or video input), not
   only the first.
+  A reference clip or several pictures can double what the denoiser computes at once. When a kind of input runs out of
+  GPU memory, do not leave it out yet: compute the layers in slices of rows (feed-forward, projections, norms and rotary
+  embedding; only the attention itself needs all rows), work in place, make the few big working
+  tensors once per run and use them again in every block and step (made anew each time they leave gaps nothing fits into,
+  and the run stops after some steps), keep a speed LoRA off the GPU in runs that do not use it, and check on a small random model that the result is the same to the last bit.
+  Then offer a smaller size for the reference as a choice. Only what still does not fit goes into `notes.leavesOut`.
   Speed (rule 4): a slow family is slow on every clip, so build for speed from the start, without changing the result.
   - Formats. The denoiser runs every step: give it a format the GPU multiplies, fp8 (RTX 40 and 50; the engine makes
     it int8 on RTX 30). List an fp8 file first when one exists (the maker's, or ComfyUI's official one, such as
