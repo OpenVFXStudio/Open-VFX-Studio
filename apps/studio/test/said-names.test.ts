@@ -35,7 +35,7 @@ describe('why a model does not run here', () => {
     useStudio.setState({ lang: 'de' })
     expect(whyText('x', 'tagMismatch', p, MESSAGES.de)).toBe('WanPipeline ist für „Text zu Video“, im Repository steht aber: „Bild zu Video“.')
     expect(whyText('x', 'kind', { tag: 'tabular-regression' }, MESSAGES.de)).toContain('„tabular-regression“')
-    expect(whyText('x', 'noRam', { needGb: '16.6', mayGb: '16.0', more: 'yes' }, MESSAGES.ko)).toBe('순서를 기다리는 부분에 RAM 16.6 GB 필요, 모델이 쓸 수 있는 RAM은 16 GB. 설정에서 ‘대기 중인 모델이 쓰는 RAM’을 ‘많이’로 바꾸면 돼요.')
+    expect(whyText('x', 'noRam', { needGb: '16.6', mayGb: '16.0', more: 'yes' }, MESSAGES.ko)).toBe('순서를 기다리는 부분에 RAM 16.6\u00a0GB 필요, 모델이 쓸 수 있는 RAM은 16\u00a0GB. 설정에서 ‘대기 중인 모델이 쓰는 RAM’을 ‘많이’로 바꾸면 돼요.')
     expect(whyText('x', 'tooBig', { label: 'Q4', needGb: '6.5', slowGb: '4', haveGb: '3' }, MESSAGES.de)).toContain('6,5\u00a0GB')
   })
 
