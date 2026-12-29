@@ -328,8 +328,8 @@ fn gb(bytes: u64) -> f64 {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_standard_repo_is_ready_with_its_versions() {
-    // A 16 GB card in a PC with 32 GB of RAM.
-    let s = setup(Hub::new(flux_hub(json!(false))), system(16.0, 32.0)).await;
+    // A 16 GB card in a PC with 96 GB of RAM: models may use half of it, and BF16 has 33.6 GB wait there.
+    let s = setup(Hub::new(flux_hub(json!(false))), system(16.0, 96.0)).await;
     let r = inspect(&s, FLUX).await;
     assert_eq!(r.status, 200, "{}", r.text());
     let v = r.json();
@@ -374,7 +374,7 @@ async fn a_standard_repo_is_ready_with_its_versions() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_8gb_card_gets_the_gguf() {
-    let s = setup(Hub::new(flux_hub(json!(false))), system(8.0, 32.0)).await;
+    let s = setup(Hub::new(flux_hub(json!(false))), system(8.0, 64.0)).await;
     // Balanced (the default): the smallest version, a GGUF, is what fits best.
     let v = inspect(&s, FLUX).await.json();
     assert_eq!(v["best"], "q4", "{v}");
@@ -775,8 +775,61 @@ async fn a_pc_too_small_for_every_version_cant_run_here() {
     assert_eq!(v["why"], "it needs a GPU, and this PC has none OVS can use");
     assert_eq!(v["whyCode"], "noGpu", "{v}");
     // A PC where one version runs, however slowly, is not "can't run".
-    s.models.set_system_for_tests(Some(system(8.0, 32.0)));
+    s.models.set_system_for_tests(Some(system(8.0, 64.0)));
     assert_eq!(inspect(&s, FLUX).await.json()["connect"], "ready");
+}
+
+/// 8 GB of card and 32 GB of RAM: the GGUF Q4 and the T5 encoder would wait in 16.6 GB of RAM, and models may use half of
+/// the 32. It was offered as slow, and after 17 GB of download every run was refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn too_little_ram_for_the_waiting_parts_is_the_reason_and_the_setting_its_mend() {
+    let s = setup(Hub::new(flux_hub(json!(false))), system(8.0, 32.0)).await;
+    let v = inspect(&s, FLUX).await.json();
+    assert_eq!(
+        (&v["connect"], &v["whyCode"]),
+        (&json!("cantRun"), &json!("noRam")),
+        "{v}"
+    );
+    let why = v["why"].as_str().unwrap();
+    assert!(why.contains("RAM for waiting models"), "{why}");
+    assert_eq!(
+        (&v["whyParams"]["mayGb"], &v["whyParams"]["more"]),
+        (&json!("16.0"), &json!("yes"))
+    );
+    let r = &version(&v, "q4")["verdict"]["reasons"];
+    assert_eq!(
+        (&r["gpu"]["fit"], &r["shortOfRam"]["enoughWithMore"]),
+        (&json!("noRam"), &json!(true))
+    );
+    // An install is refused with the same reason, before anything is fetched.
+    let no = s
+        .core
+        .post(
+            "/api/models/hf/install",
+            json!({ "repo": FLUX, "version": "q4" }),
+        )
+        .await;
+    let e = &no.json()["error"];
+    assert_eq!((no.status, &e["code"]), (409, &json!("TooBig")), "{e}");
+    assert!(
+        e["message"]
+            .as_str()
+            .unwrap()
+            .contains("RAM for waiting models"),
+        "{e}"
+    );
+    // Set to More, it runs.
+    ovs_core::settings::save_settings(
+        &s.models.paths.home,
+        &ovs_core::settings::Settings {
+            engine_ram_share: 0.75,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let v = inspect(&s, FLUX).await.json();
+    assert_eq!(v["connect"], "ready", "{v}");
+    assert_eq!(version(&v, "q4")["verdict"]["status"], "slow");
 }
 
 #[tokio::test(flavor = "multi_thread")]

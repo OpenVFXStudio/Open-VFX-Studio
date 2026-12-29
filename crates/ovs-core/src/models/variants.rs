@@ -447,13 +447,17 @@ pub fn install_plan(f: &Family, sys: &SystemInfo, prefs: Prefs) -> InstallPlan {
         ram_gb: sys.ram_gb * prefs.ram_share,
     };
     let picks = pick_install(f, b, q);
+    // The most the settings offer ("More").
+    let most = crate::settings::RAM_SHARE_CHOICES
+        .into_iter()
+        .fold(prefs.ram_share, f64::max);
     let ram = waits(f, b, q).map(|need_gb| RamReason {
         need_gb,
         may_gb: b.ram_gb,
         enough_with_more: waits(
             f,
             Budget {
-                ram_gb: sys.ram_gb * prefs.ram_share.max(crate::settings::MOST_RAM_SHARE),
+                ram_gb: sys.ram_gb * most,
                 ..b
             },
             q,

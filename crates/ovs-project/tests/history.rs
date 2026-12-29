@@ -799,7 +799,7 @@ fn undo(s: &mut Session, target: &UndoTarget) -> ovs_project::UndoOutcome {
 fn what_a_redo_brought_back_can_be_undone_again() {
     let mut s = Session::new();
     let before = without_versions(&s.state);
-    let run = UndoTarget::run(&agent_run(&mut s));
+    let run = UndoTarget::run(agent_run(&mut s));
     let made = without_versions(&s.state);
     for round in 0..3 {
         let undone = undo(&mut s, &run).changed[0].id.clone();

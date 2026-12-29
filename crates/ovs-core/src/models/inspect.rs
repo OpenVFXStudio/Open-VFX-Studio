@@ -373,6 +373,28 @@ fn none_runs(versions: &[Version], sys: &SystemInfo) -> Option<Why> {
     if versions.is_empty() || !versions.iter().all(stuck) {
         return None;
     }
+    // A version the card would do for says more than one it would not: only RAM is missing.
+    if let Some(ram) = versions
+        .iter()
+        .filter_map(|v| v.verdict.reasons.short_of_ram)
+        .min_by(|a, b| a.need_gb.total_cmp(&b.need_gb))
+    {
+        let (need, may) = (format!("{:.1}", ram.need_gb), format!("{:.1}", ram.may_gb));
+        let more = if ram.enough_with_more {
+            "; with \"RAM for waiting models\" set to More in Settings it runs"
+        } else {
+            ""
+        };
+        return Some(
+            Why::new(
+                "noRam",
+                format!("the parts of its smallest version that wait in RAM need {need} GB, and models may use {may} GB of this PC's{more}"),
+            )
+            .with("needGb", need)
+            .with("mayGb", may)
+            .with("more", if ram.enough_with_more { "yes" } else { "" }),
+        );
+    }
     if let Some(v) = versions
         .iter()
         .filter(|v| v.verdict.status == Status::TooBig)

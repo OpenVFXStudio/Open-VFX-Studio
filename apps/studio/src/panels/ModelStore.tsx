@@ -242,6 +242,7 @@ function whyWords(params: WhyParams, m: Messages): WhyParams {
 }
 export function whyText(why: string | null | undefined, code: string | null | undefined, params: WhyParams | null | undefined, m: Messages): string | null {
   const say = code && Object.hasOwn(m.modelStore.whyCode, code) ? m.modelStore.whyCode[code as keyof Messages['modelStore']['whyCode']] : null
+  if (code === 'noRam') return m.modelStore.because.noRam(Number(params?.needGb), Number(params?.mayGb), !!params?.more)
   return say ? say(whyWords(params ?? {}, m)) : (why ?? null)
 }
 

@@ -264,7 +264,7 @@ inspection's own):
   before using results in paid work. Shall I install it?" On yes:
   `install_hf_model("black-forest-labs/FLUX.1-dev", "bf16")`, follow the job, check the trial, look at a first real
   picture.
-- **An 8 GB card** (32 GB of RAM): BF16 is `tooBig`, FP8 and GGUF Q8 are `slow`, GGUF Q4 is `installable`; `best` is
+- **An 8 GB card** (64 GB of RAM): BF16 is `tooBig`, FP8 and GGUF Q8 are `slow`, GGUF Q4 is `installable`; `best` is
   `q4`. "As it is, FLUX.1 [dev] is too big for this PC. The smallest version, GGUF Q4, is a 17 GB download and runs
   fully on your GPU, with slightly less detail than the full model. (Read its licence before paid work, as above.)
   Shall I install that one?" On yes: `install_hf_model("black-forest-labs/FLUX.1-dev", "q4")`.

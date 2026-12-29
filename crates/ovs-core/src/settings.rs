@@ -117,8 +117,6 @@ impl Settings {
 pub const DEFAULT_IDLE_MINUTES: u32 = 15;
 /// The default share of system RAM models may use.
 pub const DEFAULT_RAM_SHARE: f64 = 0.5;
-/// The most the settings page offers ("More").
-pub const MOST_RAM_SHARE: f64 = 0.75;
 /// What the settings screen offers (the API accepts only these).
 pub const IDLE_CHOICES: [u32; 4] = [5, 15, 60, 0];
 pub const RAM_SHARE_CHOICES: [f64; 3] = [0.25, 0.5, 0.75];
