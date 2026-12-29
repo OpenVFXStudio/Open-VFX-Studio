@@ -415,12 +415,34 @@ const once = x.offsetWidth
 ovs.onFrame(() => { if (document.fonts.check('40px Own') && x.offsetWidth === once) document.documentElement.style.background = 'lime' })
 </script></body></html>"#,
     );
-    let mut r = base(t.path(), "scenes/measured.html", json!({}), 3, 640, 360);
-    r.out_file = Some(t.path().join("m.mov"));
-    let r = render_scene(r).await.unwrap();
-    let px = rgba_frame0(&r.out_file, 640, 360);
-    let at = (300 * 640 + 600) * 4;
-    assert!(px[at] < 60 && px[at + 1] > 190, "{:?}", &px[at..at + 4]);
+    // One that drives the page itself opens the same way.
+    t.write(
+        "scenes/measured-own.html",
+        r#"<!doctype html><html><head><style>@font-face { font-family: Own; src: url(/scenes/own.ttf) }
+html { background: red } #x { font: 40px Own, monospace }</style></head><body><span id="x">iiiiiiii</span><script>
+const once = x.offsetWidth
+window.__ovs = { ready: document.fonts.ready, seek: async () => { if (document.fonts.check('40px Own') && x.offsetWidth === once) document.documentElement.style.background = 'lime' } }
+</script></body></html>"#,
+    );
+    for scene in ["measured", "measured-own"] {
+        let mut r = base(
+            t.path(),
+            &format!("scenes/{scene}.html"),
+            json!({}),
+            3,
+            640,
+            360,
+        );
+        r.out_file = Some(t.path().join(format!("{scene}.mov")));
+        let r = render_scene(r).await.unwrap();
+        let px = rgba_frame0(&r.out_file, 640, 360);
+        let at = (300 * 640 + 600) * 4;
+        assert!(
+            px[at] < 60 && px[at + 1] > 190,
+            "{scene}: {:?}",
+            &px[at..at + 4]
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

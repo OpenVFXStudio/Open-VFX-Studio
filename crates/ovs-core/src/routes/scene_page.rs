@@ -251,7 +251,7 @@ pub fn inject_scene_page(
         "if(d.type==='ovs:parts'){window.parent.postMessage({type:'ovs:parts',id:d.id,parts:ovsParts(document,innerWidth,innerHeight)},'*');return}",
         "if(d.type!=='ovs:seek')return;",
         "var done=function(err){window.parent.postMessage({type:'ovs:seeked',id:d.id,frame:d.frame,error:err?String(err):null,forwardOnly:!!(window.__ovs&&window.__ovs.forwardOnly)},'*')};",
-        "Promise.resolve(window.__ovs&&window.__ovs.ready).catch(function(){}).then(function(){return d.props?window.__ovs.setProps(d.props):0}).then(function(){return window.__ovs.seek(d.frame)}).then(function(){done()},done)});",
+        "Promise.resolve(window.__ovsOpened).then(function(){return window.__ovs&&window.__ovs.ready}).catch(function(){}).then(function(){return d.props?window.__ovs.setProps(d.props):0}).then(function(){return window.__ovs.seek(d.frame)}).then(function(){done()},done)});",
     );
     let cfg = config
         .map(|c| format!("globalThis.__OVS_CONFIG__={};", lit(c)))
@@ -413,11 +413,15 @@ async fn scene_page_for(
     );
     // An HTML scene imports the checked libraries by name.
     let html = match bundle.page_path {
-        Some(_) => ovs_render::scene::opened_when_ready(&ovs_render::scene::at_head_start(
+        Some(_) => ovs_render::scene::at_head_start(
             &html,
             &ovs_render::scene::import_map(&format!("{origin}/media/scene-libs/"), &query),
-        )),
+        ),
         None => html,
+    };
+    let html = match bundle.markup {
+        true => ovs_render::scene::opened_when_ready(&html),
+        false => html,
     };
     Ok((
         [

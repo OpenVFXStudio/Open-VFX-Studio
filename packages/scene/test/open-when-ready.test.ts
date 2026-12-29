@@ -30,10 +30,14 @@ document.addEventListener('DOMContentLoaded', () => order.push('dom'))
 addEventListener('load', () => { order.push('load'); ${say('{ order, mode: document.compatMode, scripts: document.scripts.length, state: document.readyState }')} })</script></head>
 <body><!-- <script>order.push('comment')</script> --><template><script>order.push('template')</script></template><style>i::after{content:'<script>'}</style>
 <script src=/late.js></script><script type=module>order.push('module')</script><script>order.push('body ' + ext + '<script>'.length)</script></body></html>`,
+  // A frame that gets its size a moment later, and a word said to the page before it could listen.
+  small: `<!doctype html><html><body><script>const at = [innerWidth, innerHeight]
+addEventListener('message', (e) => ${say('{ at, heard: e.data }')})</script></body></html>`,
   // What does not come is not waited for: it fails at once.
   missing: `<!doctype html><html><head><style>@font-face{font-family:Own;src:url(/none.ttf)}body{font-family:Own}</style></head><body>x<img src=/none.png><script>
 addEventListener('load', () => ${say('{ done: true }')})</script></body></html>`,
 }
+const frames: Record<string, string> = { small: '<style>iframe{width:0;height:0;border:0}</style><script>setTimeout(() => { document.querySelector("iframe").style.cssText = "width:640px;height:360px" }, 300)</script>' }
 const gated = (page: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><script>${GATE}\novsOpenWhenReady(${JSON.stringify(page).replaceAll('<', '\\u003c')})</script></head><body></body></html>`
 
@@ -55,12 +59,13 @@ describe.skipIf(!existsSync(chrome) || !fontFile)('a scene opens when what it is
       if (kind === 'said') {
         waiting.get('said')?.(decodeURIComponent(name))
         waiting.get('hold')?.('')
+        waiting.delete('hold')
         return answer('text/plain', '')
       }
       if (kind === 'plain' || kind === 'gated') return answer('text/html', kind === 'gated' ? gated(pages[name]!) : pages[name]!)
       // The preview's frame: sandboxed, of no origin. The picture keeps the browser there until the page has spoken.
       if (kind === 'frame')
-        return answer('text/html', `<!doctype html><body><script>addEventListener('message', (e) => fetch('/said/' + encodeURIComponent(e.data)))</script><iframe sandbox=allow-scripts src="/${name.replace('-', '/')}"></iframe><img src=/hold.svg>`)
+        return answer('text/html', `<!doctype html><body><script>addEventListener('message', (e) => fetch('/said/' + encodeURIComponent(e.data)))</script><iframe sandbox=allow-scripts onload="this.contentWindow.postMessage('go', '*')" src="/${name.replace('-', '/')}"></iframe>${frames[name.split('-')[1]!] ?? ''}<img src=/hold.svg>`)
       return answer('text/plain', 'not there', 0, 404)
     })
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -90,6 +95,10 @@ describe.skipIf(!existsSync(chrome) || !fontFile)('a scene opens when what it is
     const plain = await open('plain-order')
     expect(await open('gated-order')).toEqual(plain)
     expect(plain.order).toEqual(['head', 'body 18', 'module', 'dom', 'load'])
+  })
+  it('it opens once its frame has a size, and hears what was said to it before', { timeout: 30_000 }, async () => {
+    expect((await open('plain-small')).at, 'a browser alone').toEqual([0, 0])
+    expect(await open('gated-small')).toEqual({ at: [640, 360], heard: 'go' })
   })
   it('a file that is not there keeps nothing waiting', { timeout: 30_000 }, async () => {
     const from = Date.now()

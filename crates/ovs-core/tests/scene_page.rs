@@ -288,6 +288,7 @@ async fn a_page_has_storage_and_may_read_its_pictures_as_in_a_render() {
         let url = format!("{own}/media/__ovs__/{}/{page}", core.media_token);
         let page = c.browser.new_page(url.as_str()).await.unwrap();
         let js = "(async () => {
+          await window.__ovsOpened
           await window.__ovs?.ready
           const read = async (img) => {
             if (!img.complete || !img.naturalWidth) await new Promise((r) => { img.onload = r; img.onerror = r })

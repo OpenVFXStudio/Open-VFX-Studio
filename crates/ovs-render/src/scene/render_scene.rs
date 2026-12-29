@@ -289,7 +289,7 @@ pub async fn prepare_scene(req: SceneRenderReq) -> Result<PreparedScene, RenderE
         parts.push("opaque".into());
     }
     // What was drawn before a page waited for its fonts and pictures may have measured them wrong.
-    if bundle.page_path.is_some() {
+    if bundle.markup {
         parts.push("opened when ready".into());
     }
     let key = sha(&parts.iter().map(|s| s.as_bytes()).collect::<Vec<_>>());
@@ -352,8 +352,12 @@ pub async fn render_prepared(p: PreparedScene) -> Result<SceneRenderOutput, Rend
         let html = at_head_start(&bundle.html, &inject);
         // An HTML scene imports the checked libraries by name.
         let html = match bundle.page_path {
-            Some(_) => opened_when_ready(&at_head_start(&html, &import_map(SCENE_LIBS_URL, ""))),
+            Some(_) => at_head_start(&html, &import_map(SCENE_LIBS_URL, "")),
             None => html,
+        };
+        let html = match bundle.markup {
+            true => opened_when_ready(&html),
+            false => html,
         };
         let own = match req.browser {
             Some(_) => None,

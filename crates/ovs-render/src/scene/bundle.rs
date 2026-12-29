@@ -53,6 +53,8 @@ pub struct SceneBundle {
     /// Where the page is served, relative to the project: an HTML scene that OVS seeks itself lives at its own path,
     /// so its relative URLs (`style.css`, `main.js`) resolve inside its folder. `None`: the fixed scene page URL.
     pub page_path: Option<String>,
+    /// A page written by hand (`.html`): it opens as fast as what it is made of arrives ([`opened_when_ready`]).
+    pub markup: bool,
 }
 
 /// Bundles `src_rel` (relative to `project_dir`) into one self-contained page. `.tsx/.ts/.jsx/.js` scenes get the
@@ -120,7 +122,7 @@ pub async fn bundle_scene(
             None => String::new(),
         };
         if html.contains("__ovs") {
-            return finish(html, None, files).await;
+            return finish(html, None, files, true).await;
         }
         let html_runtime = runtime_js.with_file_name("scene-html-runtime.js");
         let rt = tokio::fs::read_to_string(&html_runtime)
@@ -133,7 +135,7 @@ pub async fn bundle_scene(
                 ),
             })?;
         let script = format!("<script>{}</script>", escape_script(rt.trim_end()));
-        return finish(at_head_start(&html, &script), Some(inner), files).await;
+        return finish(at_head_start(&html, &script), Some(inner), files, true).await;
     }
 
     let runtime =
@@ -174,7 +176,7 @@ pub async fn bundle_scene(
         escape_script(runtime.trim_end()),
         escape_script(js.trim_end()),
     );
-    finish(html, None, String::new()).await
+    finish(html, None, String::new(), false).await
 }
 
 /// A digest of every file in a folder scene (paths and bytes, sorted; `node_modules` left out).
@@ -276,6 +278,7 @@ async fn finish(
     html: String,
     page_path: Option<String>,
     files: String,
+    markup: bool,
 ) -> Result<SceneBundle, SceneError> {
     tokio::task::spawn_blocking(move || {
         let hash = if files.is_empty() {
@@ -287,6 +290,7 @@ async fn finish(
             html,
             hash,
             page_path,
+            markup,
         }
     })
     .await

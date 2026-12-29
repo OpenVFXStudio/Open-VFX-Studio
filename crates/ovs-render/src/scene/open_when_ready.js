@@ -71,7 +71,13 @@ function ovsOpenWhenReady(html) {
 
   // By this name the render knows what the page's own markup asks for from what its scripts do (`NetWatch`).
   function ovsWrite(piece) { D.write(piece) }
-  var close = function () { over = true; delete W.__ovsNext; D.close(); opened() }
+  // What was said to the page before it could listen.
+  var tell = function () {
+    var say = kept || []
+    kept = null
+    say.forEach(function (e) { W.dispatchEvent(new MessageEvent('message', { data: e.data, origin: e.origin, source: e.source })) })
+  }
+  var close = function () { over = true; delete W.__ovsNext; D.close(); tell(); opened() }
   var write = function () {
     at++
     clearWatch()
@@ -88,11 +94,7 @@ function ovsOpenWhenReady(html) {
     if (D.currentScript) D.currentScript.remove()
     if (over) return
     clearWatch()
-    if (W.__ovs && kept) {
-      var say = kept
-      kept = null
-      say.forEach(function (e) { W.dispatchEvent(new MessageEvent('message', { data: e.data, origin: e.origin, source: e.source })) })
-    }
+    if (W.__ovs) tell()
     ready().then(function () { soon(at + 1 < parts.length ? write : close) })
   }
   var start = function () {
@@ -100,6 +102,19 @@ function ovsOpenWhenReady(html) {
     W.__ovsNext = next
     write()
   }
-  if (D.readyState === 'complete') later(start, 0)
-  else W.addEventListener('load', function () { later(start, 0) }, { once: true })
+  // A frame just put into the studio has no size for a moment: a scene that lays itself out by the window's would do so
+  // for nothing by nothing.
+  var sized = function () {
+    if (W.innerWidth && W.innerHeight) return later(start, 0)
+    var once = function () {
+      if (!start) return
+      var go = start
+      start = null
+      go()
+    }
+    W.addEventListener('resize', function () { if (W.innerWidth && W.innerHeight) once() })
+    later(once, 1000)
+  }
+  if (D.readyState === 'complete') sized()
+  else W.addEventListener('load', sized, { once: true })
 }

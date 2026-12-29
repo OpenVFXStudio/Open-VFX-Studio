@@ -190,9 +190,11 @@ describe('auth: CSP and nosniff on active content', () => {
     const r = await core.media('/media/scene-page?src=scenes/plain.html')
     expect(r.status).toBe(200)
     expect(String(r.headers['content-type'])).toContain('text/html')
-    expect(r.text).toContain(`globalThis.__OVS_ASSET_BASE__="http://127.0.0.1:${core.port}/media/"`)
-    expect(r.text).toContain('window.__ovs.seek')
-    expect(r.text).toContain("'ovs:seek'")
+    // The page comes as text, written once what it is made of is there (open_when_ready.js).
+    const page = JSON.parse(/\novsOpenWhenReady\((.*)\)<\/script>/.exec(r.text)![1]!) as string
+    expect(page).toContain(`globalThis.__OVS_ASSET_BASE__="http://127.0.0.1:${core.port}/media/"`)
+    expect(page).toContain('window.__ovs.seek')
+    expect(page).toContain("'ovs:seek'")
     expect((await core.media('/media/scene-page?src=../x.html')).status).toBe(403)
   })
 })
